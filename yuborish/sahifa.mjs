@@ -39,16 +39,6 @@ export async function sahifaToldir(asc, appId, d, { olish, kut }) {
   }
   qildi.push(`matnlar: ${d.matnlar.map((m) => m.til).join(', ')}`);
 
-  const t = d.tekshiruvchi;
-  const izoh = { notes: d.izoh, ...(t ? {
-    contactFirstName: t.ism, contactLastName: t.familiya, contactPhone: t.telefon, contactEmail: t.pochta,
-    demoAccountRequired: true, demoAccountName: t.login, demoAccountPassword: t.parol,
-  } : {}) };
-  const bor = (await asc.ol(`/v1/appStoreVersions/${v.id}/appStoreReviewDetail`))?.data;
-  if (bor) await asc.ozgartir('appStoreReviewDetails', bor.id, izoh);
-  else await asc.qoy('appStoreReviewDetails', izoh, { appStoreVersion: ['appStoreVersions', v.id] });
-  qildi.push(t ? "tekshiruvchiga izoh va kirish" : "tekshiruvchiga izoh (kirish ma'lumoti hali yo'q)");
-
   const ref = (await asc.ol('/v1/appAssetLibraryRefData?fields[appAssetLibraryRefData]=imageSpecs,placementTypes,placementProfileGroups')).data[0].attributes;
   const kutubxona = (await asc.ol(`/v1/apps/${appId}/assetLibrary`)).data.id;
   const borlar = new Map((await asc.ol(`/v1/appAssetLibraries/${kutubxona}/images?filter[category]=APP_SCREENSHOTS_AND_PREVIEWS&limit=200`)).data
@@ -91,5 +81,20 @@ export async function sahifaToldir(asc, appId, d, { olish, kut }) {
       { orderedPlacements: ['appAssetLibraryPlacements', [...tartib, ...qolgani]], appStoreVersionLocalization: ['appStoreVersionLocalizations', joy] });
   }
   qildi.push(`rasmlar: ${[...guruhlar.values()].map((x) => x.length).join(' + ')}`);
+
+  const t = d.tekshiruvchi;
+  const izoh = { notes: d.izoh, ...(t ? {
+    contactFirstName: t.ism, contactLastName: t.familiya, contactPhone: t.telefon, contactEmail: t.pochta,
+    demoAccountRequired: true, demoAccountName: t.login, demoAccountPassword: t.parol,
+  } : {}) };
+  const bor = (await asc.ol(`/v1/appStoreVersions/${v.id}/appStoreReviewDetail`).catch(() => null))?.data;
+  try {
+    if (bor) await asc.ozgartir('appStoreReviewDetails', bor.id, izoh);
+    else await asc.qoy('appStoreReviewDetails', izoh, { appStoreVersion: ['appStoreVersions', v.id] });
+    qildi.push(t ? "tekshiruvchiga izoh va kirish" : "tekshiruvchiga izoh (kirish ma'lumoti hali yo'q)");
+  } catch (e) {
+    if (t) throw e;
+    qildi.push(`tekshiruvchiga izoh KEYIN (aloqa ma'lumoti hali yo'q; Apple: ${String(e.message).slice(0, 200)})`);
+  }
   return { ok: true, matn: `Joylandi — ${qildi.join('; ')}. Tekshiruvga topshirilmadi` };
 }
