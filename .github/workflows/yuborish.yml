@@ -1,0 +1,57 @@
+name: App Store'ga yuborish
+on:
+  workflow_dispatch:
+    inputs:
+      amal:
+        description: Nima qilinsin
+        type: choice
+        options: [Tekshirish, Yuborish]
+        default: Tekshirish
+        required: true
+permissions: {}
+concurrency:
+  group: yuborish
+  cancel-in-progress: false
+jobs:
+  himoya:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      bor: ${{ steps.tekshir.outputs.bor }}
+    steps:
+      - name: Tasdiq so'raladigan muhit bormi
+        id: tekshir
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BOR=$(gh api "repos/$GITHUB_REPOSITORY/environments/app-store" --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length' 2>/dev/null) || BOR=0
+          if [ "$BOR" = 1 ]; then echo "bor=1" >> "$GITHUB_OUTPUT"
+          else printf '## %s\n\n%s\n' YUBORILMADI "app-store muhiti yoki undagi tasdiqlovchi hali qo'yilmagan" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+  yuborish:
+    needs: himoya
+    if: needs.himoya.outputs.bor == '1'
+    runs-on: ubuntu-latest
+    environment: app-store
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Apple'ga
+        continue-on-error: true
+        env:
+          AMAL: ${{ inputs.amal }}
+          APPLE_KEY: ${{ secrets.APPLE_KEY }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+        run: node yuborish/yuborish.mjs
