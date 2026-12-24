@@ -308,10 +308,13 @@ final class Qongiroq: NSObject {
 
   func sinov(id: String) {
     sinovda = true
-    keldi(["tur": "qongiroq", "id": id]) { NSLog("[shajara] sinov: xabar qabul qilindi") }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-      guard let self = self, let h = self.faol else { return }
-      NSLog("[shajara] sinov: javob berildi \(self.javob(h.uuid))")
+
+    keldi(["tur": "qongiroq", "id": id]) {
+      NSLog("[shajara] sinov: xabar qabul qilindi")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+        guard let self = self, let h = self.faol else { return }
+        NSLog("[shajara] sinov: javob berildi \(self.javob(h.uuid))")
+      }
     }
   }
   #endif
