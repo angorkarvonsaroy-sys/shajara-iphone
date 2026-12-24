@@ -1,0 +1,58 @@
+name: Qurish
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: qurish
+  cancel-in-progress: true
+jobs:
+  qurish:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Imzosiz nusxa (Release)
+        run: |
+          set -euo pipefail
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen >/dev/null 2>&1
+          xcodegen generate
+          xcodebuild -project Shajara.xcodeproj -target Shajara -configuration Release -sdk iphoneos SYMROOT=/tmp/qur \
+            CODE_SIGNING_ALLOWED=NO build >/tmp/qur.log 2>&1 || { grep -E "error:" /tmp/qur.log | sort -u | head -20; exit 1; }
+          grep -E "warning: " /tmp/qur.log | grep "\.swift" | sort -u | head || true
+      - name: Simulyator sinovi
+        run: |
+          set -uo pipefail
+          export ISH=/tmp/sinov; mkdir -p "$ISH"
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          for rt in sorted((r for r in d if "iOS" in r), reverse=True):
+              for x in d[rt]:
+                  if x["name"] in ("iPhone 17","iPhone 16"): print(x["udid"]); sys.exit()
+          ')
+          TEST_RUNNER_ISH=$ISH xcodebuild -project Shajara.xcodeproj -scheme Shajara -destination "id=$UDID" -derivedDataPath build test >/tmp/ui.log 2>&1
+          NATIJA=$?
+          grep -E "Test Case .*(passed|failed)|: error: |error:" /tmp/ui.log | cut -c1-600 | sort -u | head -30
+          cd "$ISH" && for f in *.png; do [ -f "$f" ] && sips -Z 1000 -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null 2>&1; rm -f "$f"; done
+          exit $NATIJA
+      - name: Nusxa va rasmlar
+        if: always()
+        run: |
+          set -euo pipefail
+          T=$(mktemp -d); URL="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git config --global user.name "github-actions[bot]"; git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          qoy() { git init -q -b "$1" "$T/$1"; cp $2 "$T/$1/"; git -C "$T/$1" add -A; git -C "$T/$1" commit -qm "${GITHUB_SHA::7}"; git -C "$T/$1" push -qf "$URL" "HEAD:$1"; }
+          ls /tmp/sinov/*.jpg >/dev/null 2>&1 && qoy rasm "/tmp/sinov/*.jpg"
+          [ "${{ job.status }}" = success ] || exit 0
+          mkdir -p /tmp/nusxa; (cd /tmp/qur/Release-iphoneos && zip -qry /tmp/nusxa/Shajara.app.zip Shajara.app)
+          python3 - /tmp/qur/Release-iphoneos/Shajara.app/Info.plist "$GITHUB_SHA" <<'PY'
+          import hashlib, json, plistlib, sys
+          i = plistlib.load(open(sys.argv[1], 'rb'))
+          z = open('/tmp/nusxa/Shajara.app.zip', 'rb').read()
+          json.dump({'versiya': i['CFBundleShortVersionString'], 'build': int(i['CFBundleVersion']), 'paket': i['CFBundleIdentifier'],
+                     'xcode': i.get('DTXcode'), 'sdk': i.get('DTSDKName'), 'commit': sys.argv[2], 'sha256': hashlib.sha256(z).hexdigest()},
+                    open('/tmp/nusxa/nusxa.json', 'w'), indent=1)
+          PY
+          cat /tmp/nusxa/nusxa.json; qoy nusxa "/tmp/nusxa/*"

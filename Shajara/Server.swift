@@ -1,0 +1,172 @@
+import Foundation
+import Security
+
+enum Seans {
+  static let nom = "kirish"
+  private static let xizmat = "uz.abrorxatib.shajara.seans"
+
+  private static var asos: [String: Any] {
+    [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: xizmat, kSecAttrAccount as String: nom]
+  }
+
+  static var token: String? {
+    var s = asos
+    s[kSecReturnData as String] = true
+    s[kSecMatchLimit as String] = kSecMatchLimitOne
+    var javob: CFTypeRef?
+    guard SecItemCopyMatching(s as CFDictionary, &javob) == errSecSuccess, let d = javob as? Data else { return nil }
+    let t = String(data: d, encoding: .utf8) ?? ""
+    return t.isEmpty ? nil : t
+  }
+
+  @discardableResult
+  static func qoy(_ yangi: String?) -> Bool {
+    let toza = (yangi ?? "").isEmpty ? nil : yangi
+    if toza == token { return false }
+    SecItemDelete(asos as CFDictionary)
+    if let t = toza {
+      var s = asos
+      s[kSecValueData as String] = Data(t.utf8)
+      s[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      SecItemAdd(s as CFDictionary, nil)
+    }
+    return true
+  }
+}
+
+enum Server {
+
+  static var ua: String { "ShajaraIOS/\(Sayt.versiya)" }
+
+  private final class Yonaltirmas: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+      completionHandler(nil)
+    }
+  }
+
+  static let seans: URLSession = {
+    let c = URLSessionConfiguration.ephemeral
+    c.httpShouldSetCookies = false
+    c.httpCookieAcceptPolicy = .never
+    c.timeoutIntervalForRequest = 8
+    c.waitsForConnectivity = false
+    return URLSession(configuration: c, delegate: Yonaltirmas(), delegateQueue: nil)
+  }()
+
+  enum Natija {
+    case javob([String: Any])
+    case rad
+    case tarmoqYoq
+  }
+
+  static func post(_ yol: String, _ maydonlar: [String: String], tugadi: @escaping (Natija) -> Void) {
+    let ayt: (Natija) -> Void = { n in DispatchQueue.main.async { tugadi(n) } }
+    guard let token = Seans.token, let url = URL(string: Sayt.asos + yol) else { ayt(.rad); return }
+    var r = URLRequest(url: url)
+    r.httpMethod = "POST"
+    r.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+    r.setValue(Sayt.asos, forHTTPHeaderField: "Origin")
+    r.setValue("\(Seans.nom)=\(token)", forHTTPHeaderField: "Cookie")
+    r.setValue(ua, forHTTPHeaderField: "User-Agent")
+    r.httpBody = Data(forma(maydonlar).utf8)
+    seans.dataTask(with: r) { data, response, _ in
+      guard let h = response as? HTTPURLResponse else { ayt(.tarmoqYoq); return }
+      if h.statusCode == 200, let d = data,
+         let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], (j["ok"] as? Bool) == true {
+        ayt(.javob(j))
+      } else {
+        ayt(h.statusCode >= 500 ? .tarmoqYoq : .rad)
+      }
+    }.resume()
+  }
+
+  static func forma(_ m: [String: String]) -> String {
+    var ruxsat = CharacterSet.alphanumerics
+    ruxsat.insert(charactersIn: "-._~")
+    return m.map { k, v in "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: ruxsat) ?? "")" }.sorted().joined(separator: "&")
+  }
+}
+
+enum Belgi {
+  private static let qaytaSoniya: TimeInterval = 12 * 60 * 60
+  private static var belgilar: [String: String] = [:]
+  private static var yuborilgan: [String: (iz: String, vaqt: Date)] = [:]
+  private static var yolda: Set<String> = []
+
+  static func keldi(_ tur: String, _ data: Data) {
+    belgilar[tur] = tur + ":" + data.map { String(format: "%02x", $0) }.joined()
+    tekshir()
+  }
+
+  static func ketdi(_ tur: String) { belgilar[tur] = nil }
+
+  static func tekshir() {
+    guard let token = Seans.token else { yuborilgan = [:]; return }
+    for (tur, belgi) in belgilar {
+
+      let ruxsat = tur == "apns" && Bildirishnoma.ruxsat ? "1" : "0"
+      let iz = "\(belgi)|\(ruxsat)|\(token.hashValue)"
+      if let y = yuborilgan[tur], y.iz == iz, Date().timeIntervalSince(y.vaqt) < qaytaSoniya { continue }
+      if yolda.contains(iz) { continue }
+      yolda.insert(iz)
+      Server.post("/qongiroq/fcm", ["belgi": belgi, "qurilma": Sayt.qurilma, "ilova": "ios/\(Sayt.versiya)", "ruxsat": ruxsat]) { n in
+        yolda.remove(iz)
+        if case .javob = n { yuborilgan[tur] = (iz, Date()) }
+      }
+    }
+  }
+}
+
+final class Xabarchi {
+  private var vazifa: URLSessionWebSocketTask?
+  private var yopiq = false
+  private let keldi: ([String: Any]) -> Void
+
+  init(_ keldi: @escaping ([String: Any]) -> Void) {
+    self.keldi = keldi
+    ulan()
+  }
+
+  private func ulan() {
+    guard !yopiq, let token = Seans.token,
+          let url = URL(string: Sayt.asos.replacingOccurrences(of: "http", with: "ws", options: .anchored) + "/qongiroq/ws") else { return }
+    var r = URLRequest(url: url)
+    r.setValue("\(Seans.nom)=\(token)", forHTTPHeaderField: "Cookie")
+    r.setValue(Server.ua, forHTTPHeaderField: "User-Agent")
+    r.setValue("xizmat", forHTTPHeaderField: "x-shajara-ilova")
+    let v = Server.seans.webSocketTask(with: r)
+    vazifa = v
+    v.resume()
+    tingla(v)
+  }
+
+  private func tingla(_ v: URLSessionWebSocketTask) {
+    v.receive { [weak self] natija in
+      DispatchQueue.main.async {
+        guard let self = self, !self.yopiq, self.vazifa === v else { return }
+        switch natija {
+        case .success(let x):
+          var matn: String?
+          if case .string(let s) = x { matn = s } else if case .data(let d) = x { matn = String(data: d, encoding: .utf8) }
+          if let m = matn, let j = (try? JSONSerialization.jsonObject(with: Data(m.utf8))) as? [String: Any] { self.keldi(j) }
+          self.tingla(v)
+        case .failure:
+
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.ulan() }
+        }
+      }
+    }
+  }
+
+  func yubor(_ x: [String: Any]) {
+    guard let d = try? JSONSerialization.data(withJSONObject: x), let s = String(data: d, encoding: .utf8) else { return }
+    vazifa?.send(.string(s)) { _ in }
+  }
+
+  func yop() {
+    yopiq = true
+    vazifa?.cancel(with: .normalClosure, reason: nil)
+    vazifa = nil
+  }
+}

@@ -1,0 +1,500 @@
+import UIKit
+import WebKit
+import ContactsUI
+import Network
+
+final class Asosiy: UIViewController {
+  private(set) var web: WKWebView!
+  private let xato = XatoKorinish()
+  private let google = GoogleKirish()
+  private let apple = AppleKirish()
+  private var oxirgiManzil: URL?
+
+  private var oxirgiYaxshi: URL?
+  private var oxirgiUsulPost = false
+  private var urinish = 0
+  private var qaytaIsh: DispatchWorkItem?
+  private let tarmoq = NWPathMonitor()
+  private var tarmoqBor = true
+  private var kontaktMaydon: String?
+  private var yiqilganVaqt = Date.distantPast
+  private var yuklashlar: [ObjectIdentifier: URL] = [:]
+  private var sahifaFoni: UIColor?
+
+  private(set) static weak var nusxa: Asosiy?
+
+  static var kutilgan: URL?
+
+  static func och(_ url: URL) {
+    guard Sayt.ichki(url) else { return }
+    if let a = nusxa, a.isViewLoaded { a.och(url) } else { kutilgan = url }
+  }
+
+  override func loadView() {
+    let quti = UIView()
+    quti.backgroundColor = UIColor(named: "Fon")
+
+    let sozlama = WKWebViewConfiguration()
+    sozlama.websiteDataStore = .default()
+    sozlama.allowsInlineMediaPlayback = true
+    sozlama.mediaTypesRequiringUserActionForPlayback = []
+
+    sozlama.applicationNameForUserAgent = "Mobile/15E148 ShajaraIOS/\(Sayt.versiya) ShajaraGoogle/1\(AppleKirish.bor ? " ShajaraApple/1" : "")"
+
+    let uc = WKUserContentController()
+    let koprik = ZaifKoprik(self)
+    uc.add(koprik, name: "kontakt")
+    uc.add(koprik, name: "suhbat")
+    uc.add(koprik, name: "bildirishnoma")
+    uc.add(koprik, name: "chop")
+    uc.add(koprik, name: "google")
+    uc.add(koprik, name: "apple")
+    sozlama.userContentController = uc
+    Asosiy.koprikQoy(uc)
+
+    sozlama.limitsNavigationsToAppBoundDomains = true
+    #if DEBUG
+    Asosiy.sinovSozlamasi(sozlama)
+    #endif
+
+    let w = WKWebView(frame: .zero, configuration: sozlama)
+    w.navigationDelegate = self
+    w.uiDelegate = self
+    w.allowsBackForwardNavigationGestures = true
+    w.isOpaque = false
+    w.backgroundColor = UIColor(named: "Fon")
+    w.scrollView.backgroundColor = UIColor(named: "Fon")
+    w.translatesAutoresizingMaskIntoConstraints = false
+    quti.addSubview(w)
+
+    xato.translatesAutoresizingMaskIntoConstraints = false
+    xato.isHidden = true
+    xato.qaytaUrinish = { [weak self] in self?.urinish = 0; self?.qaytaUrin() }
+    quti.addSubview(xato)
+
+    let g = quti.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      w.topAnchor.constraint(equalTo: g.topAnchor),
+      w.bottomAnchor.constraint(equalTo: g.bottomAnchor),
+      w.leadingAnchor.constraint(equalTo: quti.leadingAnchor),
+      w.trailingAnchor.constraint(equalTo: quti.trailingAnchor),
+      xato.topAnchor.constraint(equalTo: quti.topAnchor),
+      xato.bottomAnchor.constraint(equalTo: quti.bottomAnchor),
+      xato.leadingAnchor.constraint(equalTo: quti.leadingAnchor),
+      xato.trailingAnchor.constraint(equalTo: quti.trailingAnchor),
+    ])
+    web = w
+    view = quti
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    Asosiy.nusxa = self
+    var boshlash = Asosiy.kutilgan ?? Sayt.bosh
+    Asosiy.kutilgan = nil
+    #if DEBUG
+    if let m = Asosiy.sinovArgument("-ochish"), let u = URL(string: m) { boshlash = u }
+    #endif
+
+    tarmoq.pathUpdateHandler = { [weak self] yol in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        self.tarmoqBor = yol.status == .satisfied
+        if self.tarmoqBor && !self.xato.isHidden { self.rejala(0.4) }
+      }
+    }
+    tarmoq.start(queue: DispatchQueue.global(qos: .utility))
+    web.configuration.websiteDataStore.httpCookieStore.add(self)
+    #if DEBUG
+    sinovBoshla(boshlash)
+    #else
+    och(boshlash)
+    #endif
+  }
+
+  deinit {
+    tarmoq.cancel()
+  }
+
+  func faollashdi() {
+    guard !xato.isHidden else { return }
+    urinish = 0
+    rejala(0.4)
+  }
+
+  private func rejala(_ soniya: Double) {
+    qaytaIsh?.cancel()
+    let ish = DispatchWorkItem { [weak self] in self?.qaytaUrin() }
+    qaytaIsh = ish
+    DispatchQueue.main.asyncAfter(deadline: .now() + soniya, execute: ish)
+  }
+
+  override var preferredStatusBarStyle: UIStatusBarStyle {
+    guard let fon = sahifaFoni else { return .default }
+    return fon.yorugmi ? .darkContent : .lightContent
+  }
+
+  func och(_ url: URL) {
+    xato.isHidden = true
+    oxirgiManzil = url
+    web.load(URLRequest(url: url))
+  }
+
+  private func qaytaUrin() {
+    qaytaIsh?.cancel()
+
+    let manzil = oxirgiUsulPost ? (oxirgiYaxshi ?? Sayt.bosh) : (oxirgiManzil ?? oxirgiYaxshi ?? Sayt.bosh)
+    let ochiq = !xato.isHidden
+    och(manzil)
+    if ochiq { xato.isHidden = false }
+  }
+
+  private func sahifaRanginiOl() {
+    let js = "(function(){try{var c=getComputedStyle(document.body).backgroundColor;"
+      + "if(!c||c==='rgba(0, 0, 0, 0)'||c==='transparent')c=getComputedStyle(document.documentElement).backgroundColor;return c}catch(e){return ''}})()"
+    web.evaluateJavaScript(js) { [weak self] natija, _ in
+      guard let self = self, let s = natija as? String, let rang = UIColor(cssRgb: s) else { return }
+      self.sahifaFoni = rang
+      self.view.backgroundColor = rang
+      self.web.backgroundColor = rang
+      self.web.scrollView.backgroundColor = rang
+      self.setNeedsStatusBarAppearanceUpdate()
+    }
+  }
+
+  fileprivate func yozuvniOl() {
+    web.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+      let bizniki = cookies.filter { $0.domain == Sayt.host || $0.domain.hasSuffix("." + Sayt.host) }
+      let y = bizniki.first { $0.name == "yozuv" }?.value
+      Matn.yozuv = (y == "kirill" || y == "arab") ? y! : "lotin"
+
+      if Seans.qoy(bizniki.first { $0.name == Seans.nom }?.value) {
+        if Seans.token == nil { UIApplication.shared.unregisterForRemoteNotifications(); Belgi.ketdi("apns") }
+        else { UIApplication.shared.registerForRemoteNotifications() }
+        Qongiroq.nusxa.yoq()
+      }
+      Belgi.tekshir()
+    }
+  }
+
+  private func tashqi(_ url: URL) {
+    let sxema = url.scheme?.lowercased() ?? ""
+    guard ["https", "http", "tel", "mailto", "sms", "tg", "facetime", "maps"].contains(sxema) else { return }
+    UIApplication.shared.open(url, options: [:], completionHandler: nil)
+  }
+
+  static var koprikJS: String {
+    """
+    (function(){
+      var h = String(location.hostname || '');
+      if (h !== '\(Sayt.host)' && h.slice(-\(Sayt.host.count + 1)) !== '.\(Sayt.host)') return;
+      if (!window.webkit || !window.webkit.messageHandlers) return;
+      var m = window.webkit.messageHandlers;
+      window.ShajaraKontakt = { tanlash: function (id) { m.kontakt.postMessage(String(id || '')); } };
+      window.ShajaraSuhbat = { holat: function (f) { m.suhbat.postMessage(f ? 1 : 0); } };
+      window.__shajaraRuxsat = '\(Bildirishnoma.ruxsat || !Bildirishnoma.aniqlandi ? "bor" : "yoq")';
+      window.ShajaraBildirishnoma = {
+        holat: function () { return window.__shajaraRuxsat; },
+        sora: function () { m.bildirishnoma.postMessage(1); }
+      };
+      window.ShajaraGoogleOyna = { och: function (u) { m.google.postMessage(String(u || '')); } };
+      if (\(AppleKirish.bor)) window.ShajaraApple = { kir: function (n) { m.apple.postMessage(String(n || '')); } };
+      window.print = function () { m.chop.postMessage(1); };
+      try { var q = '; path=/; max-age=31536000; samesite=lax' + (location.protocol === 'https:' ? '; secure' : ''); document.cookie = 'qobiq=ios' + q; document.cookie = 'qobiqg=1' + q; if (window.ShajaraApple) document.cookie = 'qobiqa=1' + q; } catch (e) {}
+    })();
+    """
+  }
+
+  private static func koprikQoy(_ uc: WKUserContentController) {
+    uc.removeAllUserScripts()
+    uc.addUserScript(WKUserScript(source: koprikJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    #if DEBUG
+    if let js = sinovSkripti { uc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
+    #endif
+  }
+
+  func ruxsatOzgardi() {
+    guard isViewLoaded else { return }
+    Asosiy.koprikQoy(web.configuration.userContentController)
+    web.evaluateJavaScript("window.__shajaraRuxsat='\(Bildirishnoma.ruxsat ? "bor" : "yoq")';window.dispatchEvent(new Event('focus'))", completionHandler: nil)
+  }
+
+  fileprivate func xabarKeldi(_ m: WKScriptMessage) {
+
+    guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == Sayt.host || m.frameInfo.securityOrigin.host.hasSuffix("." + Sayt.host) else { return }
+    switch m.name {
+    case "kontakt":
+      kontaktTanla(String(describing: m.body))
+    case "suhbat":
+
+      UIApplication.shared.isIdleTimerDisabled = ((m.body as? NSNumber)?.intValue ?? 0) == 1
+    case "bildirishnoma":
+      Bildirishnoma.sora()
+    case "chop":
+      chopEt()
+    case "google":
+      google.och(String(describing: m.body), oyna: view.window) { [weak self] token, xato in
+        self?.kirishNatija("shajaraGoogleNatija", token, xato)
+      }
+    case "apple":
+      apple.och(String(describing: m.body), oyna: view.window) { [weak self] token, xato in
+        self?.kirishNatija("shajaraAppleNatija", token, xato)
+      }
+    default:
+      break
+    }
+  }
+
+  private func kirishNatija(_ nom: String, _ token: String, _ xato: String) {
+    guard let data = try? JSONSerialization.data(withJSONObject: [token, xato]), let json = String(data: data, encoding: .utf8) else { return }
+    web.evaluateJavaScript("window.\(nom)&&window.\(nom).apply(null,\(json))", completionHandler: nil)
+  }
+
+  private func chopEt() {
+    guard presentedViewController == nil else { return }
+    let c = UIPrintInteractionController.shared
+    let i = UIPrintInfo(dictionary: nil)
+    i.jobName = web.title ?? "Shajara"
+    i.outputType = .general
+    c.printInfo = i
+    c.printFormatter = web.viewPrintFormatter()
+    c.present(animated: true, completionHandler: nil)
+  }
+
+  private func kontaktTanla(_ maydon: String) {
+    guard presentedViewController == nil else { return }
+    kontaktMaydon = maydon
+    let p = CNContactPickerViewController()
+    p.delegate = self
+    p.displayedPropertyKeys = [CNContactPhoneNumbersKey]
+    p.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0")
+    present(p, animated: true)
+  }
+
+  private func kontaktNatija(_ raqam: String) {
+    guard let maydon = kontaktMaydon else { return }
+    kontaktMaydon = nil
+    guard let data = try? JSONSerialization.data(withJSONObject: [maydon, raqam]),
+          let json = String(data: data, encoding: .utf8) else { return }
+    web.evaluateJavaScript("window.shajaraKontaktNatija&&window.shajaraKontaktNatija.apply(null,\(json))", completionHandler: nil)
+  }
+
+  private func yuklashQabul(_ d: WKDownload) {
+    d.delegate = self
+  }
+
+  private func ulash(_ fayl: URL) {
+    let oyna = UIActivityViewController(activityItems: [fayl], applicationActivities: nil)
+    oyna.popoverPresentationController?.sourceView = view
+    oyna.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1)
+    (presentedViewController ?? self).present(oyna, animated: true)
+  }
+
+  private func xabar(_ matn: String) {
+    let a = UIAlertController(title: nil, message: matn, preferredStyle: .alert)
+    a.addAction(UIAlertAction(title: "OK", style: .default))
+    (presentedViewController ?? self).present(a, animated: true)
+  }
+}
+
+extension Asosiy: WKNavigationDelegate {
+  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+               decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    guard let url = action.request.url else { decisionHandler(.cancel); return }
+    let sxema = url.scheme?.lowercased() ?? ""
+    if ["about", "blob", "data"].contains(sxema) { decisionHandler(.allow); return }
+    if Sayt.ichki(url) {
+      if action.targetFrame?.isMainFrame ?? true { oxirgiUsulPost = action.request.httpMethod?.uppercased() == "POST" }
+      decisionHandler(action.shouldPerformDownload ? .download : .allow)
+      return
+    }
+
+    if let f = action.targetFrame, !f.isMainFrame, sxema == "https" { decisionHandler(.allow); return }
+    decisionHandler(.cancel)
+    tashqi(url)
+  }
+
+  func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+               decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+    if let r = response.response as? HTTPURLResponse,
+       let cd = r.value(forHTTPHeaderField: "Content-Disposition"), cd.lowercased().hasPrefix("attachment") {
+      decisionHandler(.download)
+      return
+    }
+    decisionHandler(response.canShowMIMEType ? .allow : .download)
+  }
+
+  func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+    yuklashQabul(download)
+  }
+
+  func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+    yuklashQabul(download)
+  }
+
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    if let u = webView.url, Sayt.ichki(u) { oxirgiManzil = u }
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    xato.isHidden = true
+    urinish = 0
+    qaytaIsh?.cancel()
+    oxirgiUsulPost = false
+    if let u = webView.url, Sayt.ichki(u) { oxirgiManzil = u; oxirgiYaxshi = u }
+
+    if !(webView.url?.path.contains("/qongiroq/") ?? false) { UIApplication.shared.isIdleTimerDisabled = false }
+    sahifaRanginiOl()
+    yozuvniOl()
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    xatoBolsa(error)
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    xatoBolsa(error)
+  }
+
+  private func xatoBolsa(_ error: Error) {
+    let e = error as NSError
+
+    if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
+    if e.domain == "WebKitErrorDomain" && (e.code == 102 || e.code == 204) { return }
+    guard e.domain == NSURLErrorDomain else { return }
+
+    let kechikishlar: [Double] = [0.7, 1.5, 3, 6]
+    let soniya: Double = !tarmoqBor ? 15 : (urinish < kechikishlar.count ? kechikishlar[urinish] : 15)
+    urinish += 1
+    xato.holat = !tarmoqBor ? .internetYoq : (urinish <= 2 ? .ulanmoqda : .saytOchilmadi)
+    xato.isHidden = false
+    rejala(soniya)
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+
+    let ketma = Date().timeIntervalSince(yiqilganVaqt) < 60
+    yiqilganVaqt = Date()
+    UIApplication.shared.isIdleTimerDisabled = false
+    if ketma, let u = URL(string: Sayt.asos + "/yangiliklar") { och(u) } else { qaytaUrin() }
+  }
+}
+
+extension Asosiy: WKUIDelegate {
+
+  func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+               for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    if let url = action.request.url {
+      if Sayt.ichki(url) { webView.load(action.request) } else { tashqi(url) }
+    }
+    return nil
+  }
+
+  func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+               initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+               decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+    let h = origin.host.lowercased()
+    decisionHandler(h == Sayt.host || h.hasSuffix("." + Sayt.host) ? .grant : .deny)
+  }
+
+  func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+               initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+    let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+    a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+    if !korsat(a) { completionHandler() }
+  }
+
+  func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+               initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+    let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+    a.addAction(UIAlertAction(title: Matn.bekor, style: .cancel) { _ in completionHandler(false) })
+    a.addAction(UIAlertAction(title: Matn.ha, style: .default) { _ in completionHandler(true) })
+    if !korsat(a) { completionHandler(false) }
+  }
+
+  func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+               initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+    let a = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
+    a.addTextField { $0.text = defaultText }
+    a.addAction(UIAlertAction(title: Matn.bekor, style: .cancel) { _ in completionHandler(nil) })
+    a.addAction(UIAlertAction(title: "OK", style: .default) { [weak a] _ in completionHandler(a?.textFields?.first?.text) })
+    if !korsat(a) { completionHandler(nil) }
+  }
+
+  private func korsat(_ a: UIAlertController) -> Bool {
+    guard presentedViewController == nil, viewIfLoaded?.window != nil else { return false }
+    present(a, animated: true)
+    return true
+  }
+}
+
+extension Asosiy: WKDownloadDelegate {
+  func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                completionHandler: @escaping (URL?) -> Void) {
+    let papka = FileManager.default.temporaryDirectory
+      .appendingPathComponent("yuklash", isDirectory: true)
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: papka, withIntermediateDirectories: true)
+    } catch {
+      completionHandler(nil)
+      return
+    }
+    var nom = (suggestedFilename as NSString).lastPathComponent
+    if nom.isEmpty || nom == "." || nom == ".." { nom = "fayl" }
+    let manzil = papka.appendingPathComponent(nom)
+    yuklashlar[ObjectIdentifier(download)] = manzil
+    completionHandler(manzil)
+  }
+
+  func downloadDidFinish(_ download: WKDownload) {
+    guard let fayl = yuklashlar.removeValue(forKey: ObjectIdentifier(download)) else { return }
+    ulash(fayl)
+  }
+
+  func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+    yuklashlar.removeValue(forKey: ObjectIdentifier(download))
+    xabar(Matn.yuklanmadi)
+  }
+}
+
+extension Asosiy: CNContactPickerDelegate {
+  func contactPicker(_ picker: CNContactPickerViewController, didSelect contactProperty: CNContactProperty) {
+    kontaktNatija((contactProperty.value as? CNPhoneNumber)?.stringValue ?? "")
+  }
+
+  func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
+    kontaktNatija("")
+  }
+}
+
+extension Asosiy: WKHTTPCookieStoreObserver {
+  func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+    DispatchQueue.main.async { [weak self] in self?.yozuvniOl() }
+  }
+}
+
+private final class ZaifKoprik: NSObject, WKScriptMessageHandler {
+  weak var egasi: Asosiy?
+  init(_ egasi: Asosiy) { self.egasi = egasi }
+  func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+    egasi?.xabarKeldi(m)
+  }
+}
+
+extension UIColor {
+
+  convenience init?(cssRgb s: String) {
+    let raqamlar = s.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
+      .filter { !$0.isEmpty }.compactMap { Double($0) }
+    guard s.hasPrefix("rgb"), raqamlar.count >= 3 else { return nil }
+    if raqamlar.count >= 4 && raqamlar[3] < 0.5 { return nil }
+    self.init(red: raqamlar[0] / 255, green: raqamlar[1] / 255, blue: raqamlar[2] / 255, alpha: 1)
+  }
+
+  var yorugmi: Bool {
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    getRed(&r, green: &g, blue: &b, alpha: &a)
+    return 0.299 * r + 0.587 * g + 0.114 * b > 0.5
+  }
+}

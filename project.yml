@@ -1,0 +1,92 @@
+name: Shajara
+options:
+  bundleIdPrefix: uz.abrorxatib
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.23"
+    CURRENT_PROJECT_VERSION: "2"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    DEVELOPMENT_TEAM: ""
+targets:
+  Shajara:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shajara
+    entitlements:
+      path: Shajara/Shajara.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.associated-domains:
+          - applinks:abrorxatib.uz
+    settings:
+      configs:
+        Debug:
+          SINOV_DOMEN: localhost
+        Release:
+          SINOV_DOMEN: www.abrorxatib.uz
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: uz.abrorxatib.shajara
+        PRODUCT_NAME: Shajara
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: Shajara/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: NO
+    info:
+      path: Shajara/Info.plist
+      properties:
+        CFBundleDisplayName: Shajara
+        CFBundleDevelopmentRegion: uz
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: Fon
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UIBackgroundModes:
+          - audio
+          - voip
+        WKAppBoundDomains:
+          - abrorxatib.uz
+          - $(SINOV_DOMEN)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIStatusBarStyle: UIStatusBarStyleDefault
+        UIViewControllerBasedStatusBarAppearance: true
+        LSApplicationQueriesSchemes:
+          - tg
+        NSCameraUsageDescription: "Rasm va video olish, qarindoshlar bilan videoqo'ng'iroq uchun kamera kerak. · Расм ва видео олиш учун камера керак."
+        NSMicrophoneUsageDescription: "Qarindoshlar bilan ovozli qo'ng'iroq va ovozli xabar uchun mikrofon kerak. · Овозли қўнғироқ ва овозли хабар учун микрофон керак."
+        NSPhotoLibraryUsageDescription: "Shajaraga rasm qo'yish uchun galereyadan rasm tanlanadi. · Шажарага расм қўйиш учун галереядан расм танланади."
+        NSPhotoLibraryAddUsageDescription: "Yuklab olingan rasmni galereyaga saqlash uchun. · Юклаб олинган расмни галереяга сақлаш учун."
+        NSLocationWhenInUseUsageDescription: "Uy joylashuvini xaritaga qo'yish uchun (faqat siz bosganda). · Уй жойлашувини харитага қўйиш учун."
+  ShajaraSinov:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Sinov
+        includes: ["*.swift"]
+    dependencies:
+      - target: Shajara
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: uz.abrorxatib.shajara.sinov
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Shajara:
+    build:
+      targets:
+        Shajara: all
+        ShajaraSinov: [test]
+    test:
+      targets: [ShajaraSinov]
+      language: en
