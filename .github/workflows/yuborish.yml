@@ -5,7 +5,7 @@ on:
       amal:
         description: Nima qilinsin
         type: choice
-        options: [Tekshirish, Yuborish]
+        options: [Tekshirish, Sahifa, Nusxa]
         default: Tekshirish
         required: true
 permissions: {}

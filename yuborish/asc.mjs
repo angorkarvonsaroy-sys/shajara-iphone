@@ -44,16 +44,20 @@ export function ascMijoz(kalit, { olish = fetch, kut = (ms) => new Promise((h) =
 
 const boglar = (r) => Object.fromEntries(Object.entries(r).map(([nom, [type, id]]) => [nom, { data: Array.isArray(id) ? id.map((x) => ({ type, id: x })) : { type, id } }]));
 
-export async function ipaYukla(asc, { appId, versiya, build, nom, bayt, olish = fetch }) {
-  const yuk = await asc.qoy('buildUploads', { cfBundleShortVersionString: versiya, cfBundleVersion: String(build), platform: 'IOS' }, { app: ['apps', appId] });
-  const f = await asc.qoy('buildUploadFiles', { assetType: 'ASSET', fileName: nom, fileSize: bayt.length, uti: 'com.apple.ipa' }, { buildUpload: ['buildUploads', yuk.data.id] });
-  for (const op of f.data.attributes.uploadOperations) {
+export async function bolaklar(amallar, bayt, olish = fetch) {
+  for (const op of amallar) {
     const r = await olish(op.url, {
       method: op.method, body: bayt.subarray(op.offset, op.offset + op.length), signal: AbortSignal.timeout(300_000),
       headers: Object.fromEntries((op.requestHeaders || []).map((h) => [h.name, h.value])),
     });
     if (!r.ok) throw new Error(`bo'lak yuklanmadi: ${r.status}`);
   }
+}
+
+export async function ipaYukla(asc, { appId, versiya, build, nom, bayt, olish = fetch }) {
+  const yuk = await asc.qoy('buildUploads', { cfBundleShortVersionString: versiya, cfBundleVersion: String(build), platform: 'IOS' }, { app: ['apps', appId] });
+  const f = await asc.qoy('buildUploadFiles', { assetType: 'ASSET', fileName: nom, fileSize: bayt.length, uti: 'com.apple.ipa' }, { buildUpload: ['buildUploads', yuk.data.id] });
+  await bolaklar(f.data.attributes.uploadOperations, bayt, olish);
   await asc.ozgartir('buildUploadFiles', f.data.id, { uploaded: true });
   return yuk.data.id;
 }

@@ -2,6 +2,7 @@ import { createHash, createPrivateKey } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ascMijoz, ipaYukla } from './asc.mjs';
+import { sahifaToldir } from './sahifa.mjs';
 
 const PAKET = 'uz.abrorxatib.shajara';
 const SAYT = 'https://abrorxatib.uz';
@@ -26,11 +27,23 @@ export async function yuborish(env, { olish = fetch, kut = (ms) => new Promise((
   const asc = ascMijoz({ kid, iss, pem }, { olish, kut });
   const ilova = (await asc.ol(`/v1/apps?filter[bundleId]=${PAKET}&limit=50`)).data.find((x) => x.attributes.bundleId === PAKET);
   if (!ilova) return { ok: false, matn: "Kalit ishlayapti, lekin App Store Connect'da ilova sahifasi hali ochilmagan" };
-  if (env.AMAL !== 'Yuborish') return { ok: true, matn: "Kalit ishlayapti, ilova sahifasi topildi. Hech narsa yuborilmadi" };
+  if (!['Sahifa', 'Nusxa'].includes(env.AMAL)) return { ok: true, matn: "Kalit ishlayapti, ilova sahifasi topildi. Hech narsa o'zgarmadi" };
 
   const t = await olish(`${env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(SAYT)}`, { headers: { authorization: `bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` } });
   if (!t.ok) return { ok: false, matn: `GitHub tokeni olinmadi: ${t.status}` };
-  const r = await olish(`${SAYT}/ilova/dokon-nusxa`, { headers: { authorization: `Bearer ${(await t.json()).value}` }, redirect: 'error' });
+  const { value } = await t.json();
+  const saytdan = (yol) => olish(`${SAYT}${yol}`, { headers: { authorization: `Bearer ${value}` }, redirect: 'error' });
+
+  if (env.AMAL === 'Sahifa') {
+    const r = await saytdan('/ilova/dokon-sahifa');
+    if (!r.ok) return { ok: false, matn: `Sayt matnlarni bermadi: ${r.status}` };
+    const d = await r.json();
+    try { return await sahifaToldir(asc, ilova.id, d, { olish, kut }); } catch (e) {
+      const x = d.tekshiruvchi || {};
+      return { ok: false, matn: yashir(e.message, [x.parol, x.telefon, x.pochta, x.login]) };
+    }
+  }
+  const r = await saytdan('/ilova/dokon-nusxa');
   if (!r.ok) return { ok: false, matn: r.status === 404 ? "Imzolangan App Store nusxasi hali tayyor emas" : `Sayt nusxani bermadi: ${r.status}` };
   const bayt = Buffer.from(await r.arrayBuffer());
   const versiya = r.headers.get('x-versiya'); const build = r.headers.get('x-build');
@@ -49,7 +62,8 @@ export async function yuborish(env, { olish = fetch, kut = (ms) => new Promise((
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { env } = process;
   const n = await yuborish(env).catch((e) => ({ ok: false, matn: e.message }));
-  const sarlavha = env.AMAL !== 'Yuborish' ? (n.ok ? 'TEKSHIRUV YAXSHI' : "TEKSHIRUV O'TMADI") : (n.ok ? 'YUBORILDI' : 'YUBORILMADI');
+  const [ha, yoq] = { Sahifa: ['SAHIFA TAYYOR', "SAHIFA TO'LMADI"], Nusxa: ['YUBORILDI', 'YUBORILMADI'] }[env.AMAL] || ['TEKSHIRUV YAXSHI', "TEKSHIRUV O'TMADI"];
+  const sarlavha = n.ok ? ha : yoq;
   const matn = yashir(n.matn, [env.APPLE_KEY_ID, env.APPLE_ISSUER_ID]).replace(/[\r\n]+/g, ' ');
   console.log(`::${n.ok ? 'notice' : 'warning'} title=${sarlavha}::${matn}`);
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `## ${sarlavha}\n\n${matn}\n`);
