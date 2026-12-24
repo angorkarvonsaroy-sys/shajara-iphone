@@ -182,7 +182,10 @@ final class Suhbat: NSObject {
     self.xabarchi.keldi = { [weak self] x in self?.xabar(x) }
     self.xabarchi.uzildi = { [weak self] in self?.xabarchiUzildi() }
     self.xabarchi.qaytaUlandi = { [weak self] in
-      if let s = self, let i = s.id, s.qabulVaqt != nil { s.xabarchi.yubor(["tur": "qayta", "id": i]) }
+      guard let s = self, s.bosqich != .tugadi else { return }
+      if let i = s.id, s.qabulVaqt != nil { s.xabarchi.yubor(["tur": "qayta", "id": i, "v": 4, "vm": false]) }
+
+      if s.chiquvchi, s.qabulVaqt == nil { s.xabarchi.yubor(["tur": "chaqir", "kimga": s.kimga, "v": 4, "video": false, "vm": false, "qayta": true]) }
     }
   }
 
@@ -192,17 +195,17 @@ final class Suhbat: NSObject {
     pcYarat()
     if let i = id {
       yubor("olmoqda")
-      xabarchi.yubor(["tur": "qabul", "id": i, "v": 2, "video": false])
+      xabarchi.yubor(["tur": "qabul", "id": i, "v": 4, "video": false, "vm": false])
     } else {
       ohangQoy(.ulash)
-      xabarchi.yubor(["tur": "chaqir", "kimga": kimga, "v": 2, "video": false])
+      xabarchi.yubor(["tur": "chaqir", "kimga": kimga, "v": 4, "video": false, "vm": false])
     }
   }
 
   func tugat() {
     guard bosqich != .tugadi else { return }
     olchovYubor(oxir: true)
-    if id != nil { yubor("tugat") } else { bekorKerak = true }
+    if id != nil { yubor("tugat", ["yol": "tugma"]) } else { bekorKerak = true }
     yakunla("tugatildi", masofadan: false)
   }
 
@@ -241,8 +244,10 @@ final class Suhbat: NSObject {
         yopKeyin()
         return
       }
-      guard chiquvchi, bosqich == .chaqirilmoqda, id == nil else { return }
+      guard chiquvchi, qabulVaqt == nil, bosqich != .tugadi else { return }
       id = xid
+      xabarchiSoati?.invalidate()
+      xabarchiSoati = nil
       if (x["onlayn"] as? Bool) == true { jiringlayapti() } else if (x["telefon"] as? Bool) == true { izohQoy(m("telefon")) }
       return
     }
@@ -273,7 +278,7 @@ final class Suhbat: NSObject {
       ulanishSoati = Timer.scheduledTimer(withTimeInterval: Suhbat.ulanishKutish, repeats: false) { [weak self] _ in
         guard let self = self, self.bosqich == .ulanmoqda else { return }
         self.tashxis("vaqt")
-        self.yubor("tugat")
+        self.yubor("tugat", ["yol": "vaqt"])
         self.yakunla("ulanmadi", masofadan: true)
       }
       if chiquvchi { taklif(qayta: false) }
@@ -291,8 +296,13 @@ final class Suhbat: NSObject {
       if chiquvchi, let p = pc, p.signalingState != .stable { taklif(qayta: true) } else if !ulanganmi { tiklashBoshla(darhol: true) }
     case "mikjim":
       if (x["jim"] as? Bool) == true { izohQoy(m("uzoqJim")) } else if izoh == m("uzoqJim") { izohQoy(nil) }
+    case "tirikmi":
+      if ulanganmi { yubor("tirik") }
     case "tugadi":
-      yakunla(x["sabab"] as? String ?? "tugadi", masofadan: true)
+      let s = x["sabab"] as? String ?? "tugadi"
+      if ["uzildi", "tugagan"].contains(s), ulanganmi { serversiz(); return }
+      yakunla(s, masofadan: true)
+      if (x["narigi"] as? Bool) == true { izohQoy(m("narigi")) }
     default:
       break
     }
@@ -307,15 +317,18 @@ final class Suhbat: NSObject {
 
   private func xabarchiUzildi() {
     guard bosqich != .tugadi else { return }
-    if qabulVaqt == nil {
-      if chiquvchi { yakunla("uzildi", masofadan: true) }
-      return
-    }
+    if qabulVaqt == nil, !chiquvchi { return }
     if xabarchiSoati == nil {
-      xabarchiSoati = Timer.scheduledTimer(withTimeInterval: Suhbat.ulanishKutish + 5, repeats: false) { [weak self] _ in
-        self?.yakunla("uzildi", masofadan: true)
-      }
+      xabarchiSoati = Timer.scheduledTimer(withTimeInterval: qabulVaqt == nil ? 10 : Suhbat.ulanishKutish + 5, repeats: false) { [weak self] _ in self?.serversiz() }
     }
+  }
+
+  private func serversiz() {
+    xabarchiSoati?.invalidate()
+    xabarchiSoati = nil
+    guard bosqich != .tugadi else { return }
+    guard ulanganmi else { yakunla("uzildi", masofadan: true); return }
+    xabarchiSoati = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in self?.serversiz() }
   }
 
   private func pcYarat() {
@@ -443,7 +456,7 @@ final class Suhbat: NSObject {
         guard let self = self, !self.ulanganmi, self.bosqich != .tugadi else { return }
         let s = self.boshlandi != nil ? "uzildi" : "ulanmadi"
         self.tashxis(s)
-        self.yubor("tugat")
+        self.yubor("tugat", ["yol": "vaqt"])
         self.yakunla(s, masofadan: true)
       }
     }

@@ -189,27 +189,30 @@ final class SuhbatEkran: UIViewController {
 }
 
 private final class DumaloqTugma: UIControl {
-  private let doira = UIImageView()
+  private let doira = UIView()
+  private let belgi = UIImageView()
   private let matn = UILabel()
   private let rang: UIColor?
   private let ish: () -> Void
   var yozuv: String? { didSet { matn.text = yozuv; accessibilityLabel = yozuv } }
   var bosiq = false { didSet { boya() } }
 
-  init(_ belgi: String, rang: UIColor? = nil, _ ish: @escaping () -> Void) {
+  init(_ nom: String, rang: UIColor? = nil, _ ish: @escaping () -> Void) {
     self.rang = rang
     self.ish = ish
     super.init(frame: .zero)
     isAccessibilityElement = true
     accessibilityTraits = .button
-    doira.image = UIImage(systemName: belgi, withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold))
-    doira.contentMode = .center
+    belgi.image = UIImage(systemName: nom, withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold))
+    belgi.contentMode = .center
+    belgi.translatesAutoresizingMaskIntoConstraints = false
+    doira.addSubview(belgi)
     doira.layer.cornerRadius = 36
     doira.clipsToBounds = true
     matn.font = .preferredFont(forTextStyle: .footnote)
     matn.textColor = Rang.matn
     matn.textAlignment = .center
-    matn.numberOfLines = 2
+    matn.numberOfLines = 0
     let u = UIStackView(arrangedSubviews: [doira, matn])
     u.axis = .vertical
     u.alignment = .center
@@ -219,6 +222,8 @@ private final class DumaloqTugma: UIControl {
     addSubview(u)
     NSLayoutConstraint.activate([
       doira.widthAnchor.constraint(equalToConstant: 72), doira.heightAnchor.constraint(equalToConstant: 72),
+      belgi.centerXAnchor.constraint(equalTo: doira.centerXAnchor), belgi.centerYAnchor.constraint(equalTo: doira.centerYAnchor),
+      matn.widthAnchor.constraint(equalTo: u.widthAnchor),
       u.topAnchor.constraint(equalTo: topAnchor), u.bottomAnchor.constraint(equalTo: bottomAnchor),
       u.leadingAnchor.constraint(equalTo: leadingAnchor), u.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
@@ -230,7 +235,7 @@ private final class DumaloqTugma: UIControl {
 
   private func boya() {
     doira.backgroundColor = rang ?? (bosiq ? Rang.yashil : Rang.doira)
-    doira.tintColor = rang != nil ? .white : (bosiq ? UIColor(named: "Fon") : Rang.yashil)
+    belgi.tintColor = rang != nil ? .white : (bosiq ? UIColor(named: "Fon") : Rang.yashil)
     accessibilityTraits = bosiq ? [.button, .selected] : .button
   }
 

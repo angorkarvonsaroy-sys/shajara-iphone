@@ -10,7 +10,7 @@ const matn = {
   chaqirilmoqda: 'Chaqirilmoqda…', telefon: 'Telefon uyg‘otilmoqda…', jiringlamoqda: 'Jiringlamoqda…', ulanmoqda: 'Ulanmoqda…', gaplashilmoqda: 'Gaplashilmoqda',
   tugadi: 'Qo‘ng‘iroq tugadi', javobsiz: 'Javob bermadi', rad: 'Rad etdi', band: 'Band', uzildi: 'Aloqa uzildi', tugagan: 'Tugagan', ulanmadi: 'Ulanib bo‘lmadi',
   ulanmadiIzoh: 'Qayta qo‘ng‘iroq qiling.', tiklanmoqda: 'Aloqa tiklanmoqda…', xato: 'Xato', mikJim: 'Mikrofoningiz jim', uzoqJim: 'Narigi tomon jim', mikrofon: 'Mikrofon yopiq',
-  tugatish: 'Tugatish', qayta: 'Qayta qo‘ng‘iroq qilish', yopish: 'Yopish', karnay: 'Karnay', ovozsiz: 'Ovozsiz', suhbatga: 'Suhbatga qaytish', sozlama: 'Sozlamalar',
+  tugatish: 'Tugatish', qayta: 'Qayta qo‘ng‘iroq qilish', yopish: 'Yopish', karnay: 'Karnay', ovozsiz: 'Ovozsiz', suhbatga: 'Suhbatga qaytish', sozlama: 'Sozlamalar', narigi: 'Suhbatdoshingiz go‘shakni qo‘ydi.',
 };
 let ilova = null; let chrome = null; let id = 0; let uygondi = 0; let sahifa = 0; let kelgan = []; let olchov = [];
 const ber = (w, x) => { if (w && w.readyState === 1) w.send(JSON.stringify(x)); };
@@ -89,9 +89,10 @@ const suhbat = async (nom, chaqiruvchi, boshla) => {
   rasm(`${nom}-suhbat`);
   tek(`${nom}: ilovadan ovoz keladi`, o.keldi - a.keldi > 300, o);
   const i = olchov.at(-1) || {};
+  console.log(`::notice::${nom}: mikrofon ${i.mik > 0 ? 'ISHLAYAPTI' : 'jim'} ${i.mik}`);
   tek(`${nom}: ilovaga ovoz boradi va eshitiladi`, i.kel > 200 && i.kelE > 0, i);
   await p.evaluate(() => window.y ? 0 : 0);
-  ber(ilova, { tur: 'tugadi', id, sabab: 'tugatildi' });
+  ber(ilova, { tur: 'tugadi', id, sabab: 'tugatildi', narigi: true });
   await tinch(1200); rasm(`${nom}-tugadi`);
   await tinch(2500); rasm(`${nom}-keyin`);
   await p.evaluate(() => window.yop());
