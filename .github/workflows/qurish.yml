@@ -23,7 +23,9 @@ jobs:
   qurish:
     if: github.event_name == 'workflow_dispatch'
     permissions:
+      actions: write
       contents: write
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -101,4 +103,12 @@ jobs:
                      'xcode': i.get('DTXcode'), 'sdk': i.get('DTSDKName'), 'commit': sys.argv[2], 'sha256': hashlib.sha256(z).hexdigest()},
                     open('/tmp/nusxa/nusxa.json', 'w'), indent=1)
           PY
-          cat /tmp/nusxa/nusxa.json; qoy nusxa "/tmp/nusxa/*"
+          cat /tmp/nusxa/nusxa.json
+          SAYT=https://abrorxatib.uz
+          curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$SAYT" \
+            | python3 -c 'import json,sys; print("header = \"Authorization: Bearer %s\"" % json.load(sys.stdin)["value"])' > /tmp/t.cfg
+          IZ=$(python3 -c 'import json; print(json.dumps({"sha256": json.load(open("/tmp/nusxa/nusxa.json"))["sha256"]}))')
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 15 -K /tmp/t.cfg -H "Content-Type: application/json" -d "$IZ" "$SAYT/ilova/nusxa-isbot" || echo "::warning::isbot yetmadi"
+          rm -f /tmp/t.cfg
+          qoy nusxa "/tmp/nusxa/*"
+          GH_TOKEN="${{ github.token }}" gh workflow run yuborish.yml --repo "$GITHUB_REPOSITORY" --ref main -f amal=Avto || echo "::warning::avto boshlanmadi"

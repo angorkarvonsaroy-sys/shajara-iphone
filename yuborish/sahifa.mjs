@@ -18,12 +18,12 @@ export async function sahifaToldir(asc, appId, d, { olish, kut }) {
   const v = (await asc.ol(`/v1/apps/${appId}/appStoreVersions?filter[platform]=IOS&limit=20`)).data.find((x) => OZGARADI.has(x.attributes.appVersionState || x.attributes.appStoreState));
   if (!v) return { ok: false, matn: "Tahrirlasa bo'ladigan versiya topilmadi (sahifa tekshiruvda bo'lishi mumkin)" };
 
-  await asc.ozgartir('appStoreVersions', v.id, { versionString: d.versiya, copyright: d.copyright, releaseType: 'MANUAL' });
+  await asc.ozgartir('appStoreVersions', v.id, { versionString: d.versiya, copyright: d.copyright, releaseType: d.chiqarish || 'MANUAL' });
   qildi.push(`versiya ${d.versiya}`);
 
   const til = new Map((await asc.ol(`/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=50`)).data.map((x) => [x.attributes.locale, x.id]));
   for (const m of d.matnlar) {
-    const q = { description: m.tavsif, keywords: m.kalit, promotionalText: m.qisqa, supportUrl: d.supportUrl };
+    const q = { description: m.tavsif, keywords: m.kalit, promotionalText: m.qisqa, supportUrl: d.supportUrl, ...(d.yangi?.[m.til] ? { whatsNew: d.yangi[m.til] } : {}) };
     if (til.has(m.til)) await asc.ozgartir('appStoreVersionLocalizations', til.get(m.til), q);
     else til.set(m.til, (await asc.qoy('appStoreVersionLocalizations', { locale: m.til, ...q }, { appStoreVersion: ['appStoreVersions', v.id] })).data.id);
   }
