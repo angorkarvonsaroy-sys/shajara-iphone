@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { bolaklar } from './asc.mjs';
 
-const OZGARADI = new Set(['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY']);
+export const OZGARADI = new Set(['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY']);
 const YAROQSIZ = new Set(['AWAITING_UPLOAD', 'FAILED', 'ARCHIVED', 'REJECTED']);
 
 export function guruhTop(ref, eni, boyi) {

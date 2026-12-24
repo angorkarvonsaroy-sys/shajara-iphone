@@ -2,11 +2,12 @@ import { createHash, createPrivateKey } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ascMijoz, ipaYukla } from './asc.mjs';
-import { sahifaToldir } from './sahifa.mjs';
+import { OZGARADI, sahifaToldir } from './sahifa.mjs';
 
 const PAKET = 'uz.abrorxatib.shajara';
 const SAYT = 'https://abrorxatib.uz';
-const KUTISH = 40;
+const KUTISH = 40; // × 30 soniya
+const IMZO_KUTISH = 36; // × 10 soniya
 
 export function kalitOqi(matn) {
   const ich = String(matn || '').replace(/-----[^-]+-----/g, '').replace(/\\n|\s/g, '');
@@ -29,10 +30,12 @@ export async function yuborish(env, { olish = fetch, kut = (ms) => new Promise((
   if (!ilova) return { ok: false, matn: "Kalit ishlayapti, lekin App Store Connect'da ilova sahifasi hali ochilmagan" };
   if (!['Sahifa', 'Nusxa'].includes(env.AMAL)) return { ok: true, matn: "Kalit ishlayapti, ilova sahifasi topildi. Hech narsa o'zgarmadi" };
 
-  const t = await olish(`${env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(SAYT)}`, { headers: { authorization: `bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` } });
-  if (!t.ok) return { ok: false, matn: `GitHub tokeni olinmadi: ${t.status}` };
-  const { value } = await t.json();
-  const saytdan = (yol) => olish(`${SAYT}${yol}`, { headers: { authorization: `Bearer ${value}` }, redirect: 'error' });
+  const saytdan = async (yol, o = {}) => {
+    const t = await olish(`${env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(SAYT)}`, { headers: { authorization: `bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` } });
+    if (!t.ok) throw new Error(`GitHub tokeni olinmadi: ${t.status}`);
+    const { value } = await t.json();
+    return olish(`${SAYT}${yol}`, { ...o, headers: { ...o.headers, authorization: `Bearer ${value}` }, redirect: 'error' });
+  };
 
   if (env.AMAL === 'Sahifa') {
     const r = await saytdan('/ilova/dokon-sahifa');
@@ -43,20 +46,47 @@ export async function yuborish(env, { olish = fetch, kut = (ms) => new Promise((
       return { ok: false, matn: yashir(e.message, [x.parol, x.telefon, x.pochta, x.login]) };
     }
   }
-  const r = await saytdan('/ilova/dokon-nusxa');
-  if (!r.ok) return { ok: false, matn: r.status === 404 ? "Imzolangan App Store nusxasi hali tayyor emas" : `Sayt nusxani bermadi: ${r.status}` };
+  const izoh = await profilBer(asc, saytdan);
+  let r = await saytdan('/ilova/dokon-nusxa');
+  for (let i = 0; r.status === 202 && i < IMZO_KUTISH; i += 1) { await kut(10_000); r = await saytdan('/ilova/dokon-nusxa'); }
+  if (!r.ok || r.status === 202) return { ok: false, matn: `${{ 202: 'Server nusxani hali imzolayapti', 404: 'Imzolangan App Store nusxasi hali tayyor emas', 500: 'Server nusxani imzolay olmadi' }[r.status] || `Sayt nusxani bermadi: ${r.status}`}${izoh ? `. ${izoh}` : ''}` };
   const bayt = Buffer.from(await r.arrayBuffer());
   const versiya = r.headers.get('x-versiya'); const build = r.headers.get('x-build');
   if (!versiya || !build || createHash('sha256').update(bayt).digest('hex') !== r.headers.get('x-sha256')) return { ok: false, matn: 'Nusxa butun kelmadi' };
 
-  const id = await ipaYukla(asc, { appId: ilova.id, versiya, build, nom: 'Shajara.ipa', bayt, olish });
+  const topildi = async () => (await asc.ol(`/v1/builds?filter[app]=${ilova.id}&filter[version]=${build}&filter[preReleaseVersion.version]=${versiya}&limit=5`)).data[0];
+  let b = await topildi();
+  if (!b) {
+    const id = await ipaYukla(asc, { appId: ilova.id, versiya, build, nom: 'Shajara.ipa', bayt, olish });
+    for (let i = 0; i < KUTISH; i += 1) {
+      const s = (await asc.ol(`/v1/buildUploads/${id}`)).data.attributes.state || {};
+      if (s.state === 'COMPLETE') break;
+      if (s.state === 'FAILED') return { ok: false, matn: `Apple qabul qilmadi: ${(s.errors || []).map((x) => x.description || x.code).join('; ') || 'sababini yozmadi'}` };
+      await kut(30_000);
+    }
+  }
   for (let i = 0; i < KUTISH; i += 1) {
-    const s = (await asc.ol(`/v1/buildUploads/${id}`)).data.attributes.state || {};
-    if (s.state === 'COMPLETE') return { ok: true, matn: `${versiya} (${build}) App Store Connect'ga yetdi` };
-    if (s.state === 'FAILED') return { ok: false, matn: `Apple qabul qilmadi: ${(s.errors || []).map((x) => x.description || x.code).join('; ') || 'sababini yozmadi'}` };
+    b = await topildi();
+    if (b && b.attributes.processingState !== 'PROCESSING') break;
     await kut(30_000);
   }
-  return { ok: true, matn: `${versiya} (${build}) yuklandi, Apple hali tekshiryapti` };
+  if (!b || b.attributes.processingState === 'PROCESSING') return { ok: true, matn: `${versiya} (${build}) yuklandi, Apple hali tekshiryapti. Birozdan keyin «Nusxa»ni yana bir marta boshlang — qayta yuklanmaydi, faqat sahifaga qo'yiladi` };
+  if (b.attributes.processingState !== 'VALID') return { ok: false, matn: `Apple nusxani yaroqsiz dedi: ${b.attributes.processingState}` };
+
+  const v = (await asc.ol(`/v1/apps/${ilova.id}/appStoreVersions?filter[platform]=IOS&limit=20`)).data.find((x) => OZGARADI.has(x.attributes.appVersionState || x.attributes.appStoreState) && x.attributes.versionString === versiya);
+  if (!v) return { ok: true, matn: `${versiya} (${build}) App Store Connect'ga yetdi, lekin tahrirlasa bo'ladigan ${versiya} sahifasi topilmadi — sahifaga qo'yilmadi` };
+  await asc.ozgartir('appStoreVersions', v.id, { releaseType: 'MANUAL' }, { build: ['builds', b.id] });
+  return { ok: true, matn: `${versiya} (${build}) App Store Connect'ga yetdi va sahifaga qo'yildi. Tasdiqdan keyin o'zi chiqib ketmaydi. Tekshiruvga topshirilmadi` };
+}
+
+async function profilBer(asc, saytdan) {
+  let j;
+  try { j = await asc.ol('/v1/profiles?filter[profileType]=IOS_APP_STORE&filter[profileState]=ACTIVE&include=bundleId&limit=200'); } catch (e) { return `Ruxsat fayli Apple'dan olinmadi: ${e.status || ''} ${e.xatolar?.[0]?.code || e.message}`; }
+  const bizniki = new Set((j.included || []).filter((x) => x.type === 'bundleIds' && x.attributes.identifier === PAKET).map((x) => x.id));
+  const p = j.data.filter((x) => bizniki.has(x.relationships?.bundleId?.data?.id)).sort((a, b) => String(b.attributes.expirationDate).localeCompare(String(a.attributes.expirationDate)))[0];
+  if (!p) return "Apple'da App Store ruxsat fayli topilmadi";
+  const r = await saytdan('/ilova/dokon-profil', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profil: p.attributes.profileContent }) });
+  return r.ok ? '' : `Server ruxsat faylini olmadi: ${r.status}`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
