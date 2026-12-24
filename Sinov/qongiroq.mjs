@@ -12,7 +12,7 @@ const matn = {
   ulanmadiIzoh: 'Qayta qo‘ng‘iroq qiling.', tiklanmoqda: 'Aloqa tiklanmoqda…', xato: 'Xato', mikJim: 'Mikrofoningiz jim', uzoqJim: 'Narigi tomon jim', mikrofon: 'Mikrofon yopiq',
   tugatish: 'Tugatish', qayta: 'Qayta qo‘ng‘iroq qilish', yopish: 'Yopish', karnay: 'Karnay', ovozsiz: 'Ovozsiz', suhbatga: 'Suhbatga qaytish', sozlama: 'Sozlamalar', narigi: 'Suhbatdoshingiz go‘shakni qo‘ydi.',
 };
-let ilova = null; let chrome = null; let id = 0; let uygondi = 0; let sahifa = 0; let kelgan = []; let olchov = [];
+let ilova = null; let chrome = null; let id = 0; let uygondi = 0; let sahifa = 0; let sorov = 0; let kelgan = []; let olchov = [];
 const ber = (w, x) => { if (w && w.readyState === 1) w.send(JSON.stringify(x)); };
 
 const PAGE = `<meta charset="utf-8"><title>narigi tomon</title><script>
@@ -38,6 +38,7 @@ window.yop = () => { pc.close(); ws.close(); };
 
 const http = createServer((req, res) => {
   const u = new URL(req.url, S);
+  if (u.pathname !== '/narigi') sorov += 1;
   const json = (k, x) => { res.writeHead(k, { 'content-type': 'application/json' }); res.end(JSON.stringify(x)); };
   if (u.pathname === '/narigi') { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(PAGE); return; }
   if (u.pathname === '/qongiroq/uygondi') { uygondi += 1; json(200, { ok: true, jiringla: { tur: 'jiringla', id, kimdan: { id: 2, nom: 'Sherzod Sinovov' } } }); return; }
@@ -79,6 +80,7 @@ const suhbat = async (nom, chaqiruvchi, boshla) => {
   if (chaqiruvchi) id += 1;
   await p.evaluate((c) => window.boshla(c), chaqiruvchi);
   await boshla();
+  await kut(() => kelgan.length > 0, 90);
   const ulandi = await kut(async () => (await p.evaluate(() => window.olcha())).ulanish === 'connected', 60);
   tek(`${nom}: ulandi`, ulandi, kelgan.join(' '));
   if (!ulandi) { rasm(`${nom}-ulanmadi`); return; }
@@ -99,6 +101,7 @@ const suhbat = async (nom, chaqiruvchi, boshla) => {
 };
 try {
   sim('privacy', UDID, 'grant', 'microphone', 'uz.abrorxatib.shajara');
+  och(); console.log('ilova ochildi', await kut(() => sorov > 0, 240), sorov); await tinch(4000);
   await suhbat('kelgan', true, async () => { och('-sinov-qongiroq', String(id)); });
   tek('kelgan: uyg‘ondim va olmoqda', uygondi > 0 && kelgan.includes('olmoqda'), { uygondi });
   await suhbat('ketgan', false, async () => {
