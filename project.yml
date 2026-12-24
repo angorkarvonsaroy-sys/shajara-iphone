@@ -7,10 +7,14 @@ options:
 settings:
   base:
     MARKETING_VERSION: "1.23"
-    CURRENT_PROJECT_VERSION: "2"
+    CURRENT_PROJECT_VERSION: "3"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_TEAM: ""
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    exactVersion: 159.0.0
 targets:
   Shajara:
     type: application
@@ -23,6 +27,8 @@ targets:
         aps-environment: development
         com.apple.developer.associated-domains:
           - applinks:abrorxatib.uz
+    dependencies:
+      - package: WebRTC
     settings:
       configs:
         Debug:

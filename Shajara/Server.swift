@@ -1,5 +1,5 @@
-import Foundation
 import Security
+import UIKit
 
 enum Seans {
   static let nom = "kirish"
@@ -62,14 +62,37 @@ enum Server {
 
   static func post(_ yol: String, _ maydonlar: [String: String], tugadi: @escaping (Natija) -> Void) {
     let ayt: (Natija) -> Void = { n in DispatchQueue.main.async { tugadi(n) } }
-    guard let token = Seans.token, let url = URL(string: Sayt.asos + yol) else { ayt(.rad); return }
-    var r = URLRequest(url: url)
+    guard var r = sorov(yol) else { ayt(.rad); return }
     r.httpMethod = "POST"
     r.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
     r.setValue(Sayt.asos, forHTTPHeaderField: "Origin")
+    r.httpBody = Data(forma(maydonlar).utf8)
+    yubor(r, ayt)
+  }
+
+  static func ol(_ yol: String, tugadi: @escaping (Natija) -> Void) {
+    let ayt: (Natija) -> Void = { n in DispatchQueue.main.async { tugadi(n) } }
+    guard let r = sorov(yol) else { ayt(.rad); return }
+    yubor(r, ayt)
+  }
+
+  static func rasm(_ yol: String, tugadi: @escaping (UIImage?) -> Void) {
+    guard let r = sorov(yol) else { tugadi(nil); return }
+    seans.dataTask(with: r) { d, _, _ in
+      let x = d.flatMap { UIImage(data: $0) }
+      DispatchQueue.main.async { tugadi(x) }
+    }.resume()
+  }
+
+  private static func sorov(_ yol: String) -> URLRequest? {
+    guard let token = Seans.token, let url = URL(string: Sayt.asos + yol) else { return nil }
+    var r = URLRequest(url: url)
     r.setValue("\(Seans.nom)=\(token)", forHTTPHeaderField: "Cookie")
     r.setValue(ua, forHTTPHeaderField: "User-Agent")
-    r.httpBody = Data(forma(maydonlar).utf8)
+    return r
+  }
+
+  private static func yubor(_ r: URLRequest, _ ayt: @escaping (Natija) -> Void) {
     seans.dataTask(with: r) { data, response, _ in
       guard let h = response as? HTTPURLResponse else { ayt(.tarmoqYoq); return }
       if h.statusCode == 200, let d = data,
@@ -119,26 +142,47 @@ enum Belgi {
 }
 
 final class Xabarchi {
+  var keldi: ([String: Any]) -> Void
+  var uzildi: (() -> Void)?
+  var qaytaUlandi: (() -> Void)?
+  private let xizmat: Bool
   private var vazifa: URLSessionWebSocketTask?
+  private var navbat: [String] = []
   private var yopiq = false
-  private let keldi: ([String: Any]) -> Void
+  private var soat: Timer?
+  private var oxirgi = Date()
 
-  init(_ keldi: @escaping ([String: Any]) -> Void) {
+  private static let seans: URLSession = {
+    let c = URLSessionConfiguration.ephemeral
+    c.httpShouldSetCookies = false
+    c.httpCookieAcceptPolicy = .never
+    c.timeoutIntervalForRequest = 90
+    return URLSession(configuration: c)
+  }()
+
+  init(xizmat: Bool, _ keldi: @escaping ([String: Any]) -> Void) {
+    self.xizmat = xizmat
     self.keldi = keldi
-    ulan()
+    ulan(qayta: false)
+    soat = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.tekshir() }
   }
 
-  private func ulan() {
+  private func ulan(qayta: Bool) {
     guard !yopiq, let token = Seans.token,
           let url = URL(string: Sayt.asos.replacingOccurrences(of: "http", with: "ws", options: .anchored) + "/qongiroq/ws") else { return }
     var r = URLRequest(url: url)
     r.setValue("\(Seans.nom)=\(token)", forHTTPHeaderField: "Cookie")
     r.setValue(Server.ua, forHTTPHeaderField: "User-Agent")
-    r.setValue("xizmat", forHTTPHeaderField: "x-shajara-ilova")
-    let v = Server.seans.webSocketTask(with: r)
+    if xizmat { r.setValue("xizmat", forHTTPHeaderField: "x-shajara-ilova") }
+    let v = Xabarchi.seans.webSocketTask(with: r)
     vazifa = v
+    oxirgi = Date()
     v.resume()
     tingla(v)
+    if qayta { qaytaUlandi?() }
+    let n = navbat
+    navbat = []
+    for s in n { v.send(.string(s)) { _ in } }
   }
 
   private func tingla(_ v: URLSessionWebSocketTask) {
@@ -147,25 +191,37 @@ final class Xabarchi {
         guard let self = self, !self.yopiq, self.vazifa === v else { return }
         switch natija {
         case .success(let x):
+          self.oxirgi = Date()
           var matn: String?
           if case .string(let s) = x { matn = s } else if case .data(let d) = x { matn = String(data: d, encoding: .utf8) }
           if let m = matn, let j = (try? JSONSerialization.jsonObject(with: Data(m.utf8))) as? [String: Any] { self.keldi(j) }
           self.tingla(v)
         case .failure:
 
-          DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.ulan() }
+          self.vazifa = nil
+          self.uzildi?()
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            if self?.vazifa == nil { self?.ulan(qayta: true) }
+          }
         }
       }
     }
   }
 
-  func yubor(_ x: [String: Any]) {
+  private func tekshir() {
+    guard let v = vazifa else { return }
+    if Date().timeIntervalSince(oxirgi) > 25 { v.cancel() } else { yubor(["tur": "ping"]) }
+  }
+
+  func yubor(_ x: [String: Any], keyin: (() -> Void)? = nil) {
     guard let d = try? JSONSerialization.data(withJSONObject: x), let s = String(data: d, encoding: .utf8) else { return }
-    vazifa?.send(.string(s)) { _ in }
+    guard let v = vazifa else { navbat.append(s); keyin?(); return }
+    v.send(.string(s)) { _ in if let k = keyin { DispatchQueue.main.async(execute: k) } }
   }
 
   func yop() {
     yopiq = true
+    soat?.invalidate()
     vazifa?.cancel(with: .normalClosure, reason: nil)
     vazifa = nil
   }

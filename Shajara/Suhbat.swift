@@ -1,0 +1,606 @@
+import AVFoundation
+import UIKit
+import WebRTC
+
+struct SuhbatMalumot {
+  let nom: String
+  let harf: String
+  let rasm: String?
+  let video: Bool
+  let matn: [String: String]
+  let ice: [RTCIceServer]
+
+  init?(_ j: [String: Any]) {
+    guard let nom = j["nom"] as? String, let matn = j["matn"] as? [String: String] else { return nil }
+    self.nom = nom
+    self.matn = matn
+    harf = j["harf"] as? String ?? ""
+    rasm = j["rasm"] as? String
+    video = (j["video"] as? Bool) == true
+    ice = (j["iceServers"] as? [[String: Any]] ?? []).compactMap { x in
+      guard let u = x["urls"] as? [String] else { return nil }
+      return RTCIceServer(urlStrings: u, username: x["username"] as? String, credential: x["credential"] as? String)
+    }
+  }
+}
+
+enum OvozYoli {
+  private static var tayyor = false
+
+  static func sozla() {
+    let s = RTCAudioSession.sharedInstance()
+    if !tayyor {
+      tayyor = true
+      s.useManualAudio = true
+      s.isAudioEnabled = false
+    }
+    let c = RTCAudioSessionConfiguration.webRTC()
+    c.category = AVAudioSession.Category.playAndRecord.rawValue
+    c.mode = AVAudioSession.Mode.voiceChat.rawValue
+    c.categoryOptions = [.allowBluetooth]
+    RTCAudioSessionConfiguration.setWebRTC(c)
+    s.lockForConfiguration()
+    do { try s.setConfiguration(c) } catch { NSLog("[shajara] ovoz rejimi: \(error)") }
+    s.unlockForConfiguration()
+  }
+
+  static func yoqildi(_ a: AVAudioSession) {
+    let s = RTCAudioSession.sharedInstance()
+    s.audioSessionDidActivate(a)
+    s.isAudioEnabled = true
+  }
+
+  static func ochdi(_ a: AVAudioSession) {
+    let s = RTCAudioSession.sharedInstance()
+    s.audioSessionDidDeactivate(a)
+    s.isAudioEnabled = false
+  }
+
+  static func ozim(_ yoq: Bool) {
+    let s = RTCAudioSession.sharedInstance()
+    if !yoq { s.isAudioEnabled = false }
+    s.lockForConfiguration()
+    do { try s.setActive(yoq) } catch { NSLog("[shajara] ovoz yoqilmadi: \(error)") }
+    s.unlockForConfiguration()
+    if yoq { s.isAudioEnabled = true }
+  }
+
+  static func karnay(_ yoq: Bool) {
+    let s = RTCAudioSession.sharedInstance()
+    s.lockForConfiguration()
+    do { try s.overrideOutputAudioPort(yoq ? .speaker : .none) } catch { NSLog("[shajara] karnay: \(error)") }
+    s.unlockForConfiguration()
+  }
+
+  private static var chiqish: AVAudioSession.Port? { AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType }
+  static var karnayda: Bool { chiqish == .builtInSpeaker }
+  static var quloqda: Bool { chiqish == .builtInReceiver }
+
+  static var ruxsat: Bool { AVAudioSession.sharedInstance().recordPermission == .granted }
+  static func ruxsatSora(_ keyin: @escaping (Bool) -> Void) {
+    AVAudioSession.sharedInstance().requestRecordPermission { bor in DispatchQueue.main.async { keyin(bor) } }
+  }
+}
+
+final class Ohang {
+  enum Tur { case ulash, gudok, tugash }
+  private var pleyer: AVAudioPlayer?
+
+  func chal(_ t: Tur) {
+    toxta()
+    let d: Data
+    switch t {
+    case .ulash: d = Ohang.wav(1.8, [(0, 0.11, 480, 0.16), (0.2, 0.11, 480, 0.16)])
+    case .gudok: d = Ohang.wav(4, [(0, 1, 425, 0.3)])
+    case .tugash: d = Ohang.wav(0.75, [(0, 0.15, 425, 0.4), (0.25, 0.15, 425, 0.4), (0.5, 0.15, 425, 0.4)])
+    }
+    pleyer = try? AVAudioPlayer(data: d)
+    pleyer?.numberOfLoops = t == .tugash ? 0 : -1
+    pleyer?.play()
+  }
+
+  func toxta() {
+    pleyer?.stop()
+    pleyer = nil
+  }
+
+  private static func wav(_ davr: Double, _ qismlar: [(bosh: Double, uzun: Double, chastota: Double, kuch: Double)]) -> Data {
+    let hz = 16000
+    var n = [Int16](repeating: 0, count: Int(davr * Double(hz)))
+    for q in qismlar {
+      let a = Int(q.bosh * Double(hz))
+      for i in 0..<Int(q.uzun * Double(hz)) where a + i < n.count {
+        let t = Double(i) / Double(hz)
+        let chet = min(1, min(t, q.uzun - t) / 0.02)
+        n[a + i] = Int16(sin(2 * Double.pi * q.chastota * t) * q.kuch * chet * 32767)
+      }
+    }
+    var d = Data()
+    let son = { (x: Int, bayt: Int) in for i in 0..<bayt { d.append(UInt8((x >> (8 * i)) & 0xff)) } }
+    d.append(contentsOf: Array("RIFF".utf8)); son(36 + n.count * 2, 4)
+    d.append(contentsOf: Array("WAVEfmt ".utf8)); son(16, 4); son(1, 2); son(1, 2); son(hz, 4); son(hz * 2, 4); son(2, 2); son(16, 2)
+    d.append(contentsOf: Array("data".utf8)); son(n.count * 2, 4)
+    for x in n { son(Int(UInt16(bitPattern: x)), 2) }
+    return d
+  }
+}
+
+final class Suhbat: NSObject {
+  enum Bosqich { case chaqirilmoqda, jiringlamoqda, ulanmoqda, gaplashilmoqda, tugadi }
+
+  let kimga: Int64
+  let malumot: SuhbatMalumot
+  let chiquvchi: Bool
+  private(set) var id: Int64?
+  private(set) var bosqich: Bosqich
+  private(set) var holatMatni = ""
+  private(set) var izoh: String?
+  private(set) var boshlandi: Date?
+  private(set) var sabab: String?
+  private(set) var ovozsiz = false
+
+  var ozgardi: (() -> Void)?
+  var ulandiXabar: (() -> Void)?
+  var tugadiXabar: ((String, Double) -> Void)?
+
+  private let xabarchi: Xabarchi
+  private let ohang = Ohang()
+  private var kerakliOhang: Ohang.Tur?
+  private var ovozBor = false
+  private var pc: RTCPeerConnection?
+  private var mikrofon: RTCAudioTrack?
+  private var kutilganIce: [RTCIceCandidate] = []
+  private var bekorKerak = false
+  private var qabulVaqt: Date?
+  private var tiklanmoqda = false
+  private var tiklashSoni = 0
+  private var oxirgiTiklash = Date.distantPast
+  private var ulanishSoati: Timer?
+  private var tiklashSoati: Timer?
+  private var tiklashKech: Timer?
+  private var xabarchiSoati: Timer?
+  private var olchovSoati: Timer?
+  private var nomzod = ["host": 0, "srflx": 0, "relay": 0]
+  private var uzoqNomzod = ["host": 0, "srflx": 0, "relay": 0]
+  private var iceXato: [Int] = []
+
+  private static let ulanishKutish: TimeInterval = 20
+  private static let zavod: RTCPeerConnectionFactory = {
+    RTCInitializeSSL()
+    return RTCPeerConnectionFactory()
+  }()
+
+  init(kimga: Int64, id: Int64?, malumot: SuhbatMalumot, xabarchi: Xabarchi?) {
+    self.kimga = kimga
+    self.id = id
+    self.malumot = malumot
+    chiquvchi = id == nil
+    bosqich = id == nil ? .chaqirilmoqda : .ulanmoqda
+    self.xabarchi = xabarchi ?? Xabarchi(xizmat: false) { _ in }
+    super.init()
+    holatMatni = m(id == nil ? "chaqirilmoqda" : "ulanmoqda")
+    self.xabarchi.keldi = { [weak self] x in self?.xabar(x) }
+    self.xabarchi.uzildi = { [weak self] in self?.xabarchiUzildi() }
+    self.xabarchi.qaytaUlandi = { [weak self] in
+      if let s = self, let i = s.id, s.qabulVaqt != nil { s.xabarchi.yubor(["tur": "qayta", "id": i]) }
+    }
+  }
+
+  func m(_ kalit: String) -> String { malumot.matn[kalit] ?? "" }
+
+  func boshla() {
+    pcYarat()
+    if let i = id {
+      yubor("olmoqda")
+      xabarchi.yubor(["tur": "qabul", "id": i, "v": 2, "video": false])
+    } else {
+      ohangQoy(.ulash)
+      xabarchi.yubor(["tur": "chaqir", "kimga": kimga, "v": 2, "video": false])
+    }
+  }
+
+  func tugat() {
+    guard bosqich != .tugadi else { return }
+    olchovYubor(oxir: true)
+    if id != nil { yubor("tugat") } else { bekorKerak = true }
+    yakunla("tugatildi", masofadan: false)
+  }
+
+  func ovozsizQoy(_ x: Bool) {
+    ovozsiz = x
+    mikrofon?.isEnabled = !x
+    ozgardi?()
+  }
+
+  func ovozTayyor() {
+    ovozBor = true
+    if let t = kerakliOhang { ohang.chal(t) }
+  }
+
+  private func ohangQoy(_ t: Ohang.Tur?) {
+    kerakliOhang = t
+    if let x = t { if ovozBor { ohang.chal(x) } } else { ohang.toxta() }
+  }
+
+  private func yubor(_ tur: String, _ qosh: [String: Any] = [:]) {
+    guard let i = id else { return }
+    var x = qosh
+    x["tur"] = tur
+    x["id"] = i
+    xabarchi.yubor(x)
+  }
+
+  func xabar(_ x: [String: Any]) {
+    guard let tur = x["tur"] as? String else { return }
+    let xid = (x["id"] as? NSNumber)?.int64Value
+    if tur == "chaqirildi" {
+      if bekorKerak {
+        bekorKerak = false
+        id = xid
+        yubor("tugat")
+        yopKeyin()
+        return
+      }
+      guard chiquvchi, bosqich == .chaqirilmoqda, id == nil else { return }
+      id = xid
+      if (x["onlayn"] as? Bool) == true { jiringlayapti() } else if (x["telefon"] as? Bool) == true { izohQoy(m("telefon")) }
+      return
+    }
+    guard bosqich != .tugadi else { return }
+    if tur == "xato" {
+      guard qabulVaqt == nil else { return }
+      let s = x["sabab"] as? String ?? ""
+      if s != "band" { izohQoy(m(["ruxsat": "ruxsat", "topilmadi": "topilmadi"][s] ?? "xato")) }
+      yakunla(s == "band" ? "band" : "xato", masofadan: true)
+      return
+    }
+    if id == nil, chiquvchi, tur == "tugadi" { id = xid }
+    guard let i = id, xid == i else { return }
+    switch tur {
+    case "jiringlayapti":
+      if chiquvchi, qabulVaqt == nil { jiringlayapti() }
+    case "xabarberildi":
+      guard chiquvchi, qabulVaqt == nil else { return }
+      let asos = m(["ilovaEski": "yetmadiEski", "ilovaYoq": "yetmadiYoq"][x["sabab"] as? String ?? ""] ?? "yetmadiTelefon")
+      izohQoy([asos, (x["push"] as? Bool) == true ? m("yetmadiPush") : "", (x["telegram"] as? Bool) == true ? m("yetmadiTg") : ""]
+        .filter { !$0.isEmpty }.joined(separator: " "))
+    case "qabul":
+      guard qabulVaqt == nil else { return }
+      ohangQoy(nil)
+      qabulVaqt = Date()
+      bosqichQoy(.ulanmoqda, "ulanmoqda")
+      izohQoy(nil)
+      ulanishSoati = Timer.scheduledTimer(withTimeInterval: Suhbat.ulanishKutish, repeats: false) { [weak self] _ in
+        guard let self = self, self.bosqich == .ulanmoqda else { return }
+        self.tashxis("vaqt")
+        self.yubor("tugat")
+        self.yakunla("ulanmadi", masofadan: true)
+      }
+      if chiquvchi { taklif(qayta: false) }
+    case "sdp":
+      if let s = x["sdp"] as? [String: Any], let t = s["type"] as? String, let matn = s["sdp"] as? String { sdpKeldi(t, matn) }
+    case "ice":
+      iceKeldi(x["ice"] as? [String: Any] ?? [:])
+    case "tikla":
+      if chiquvchi, !ulanganmi { aloqaTikla() }
+    case "qayta":
+      xabarchiSoati?.invalidate()
+      xabarchiSoati = nil
+      if !ulanganmi { tiklashBoshla(darhol: true) }
+    case "qaytdi":
+      if chiquvchi, let p = pc, p.signalingState != .stable { taklif(qayta: true) } else if !ulanganmi { tiklashBoshla(darhol: true) }
+    case "mikjim":
+      if (x["jim"] as? Bool) == true { izohQoy(m("uzoqJim")) } else if izoh == m("uzoqJim") { izohQoy(nil) }
+    case "tugadi":
+      yakunla(x["sabab"] as? String ?? "tugadi", masofadan: true)
+    default:
+      break
+    }
+  }
+
+  private func jiringlayapti() {
+    guard bosqich != .jiringlamoqda else { return }
+    ohangQoy(.gudok)
+    izohQoy(nil)
+    bosqichQoy(.jiringlamoqda, "jiringlamoqda")
+  }
+
+  private func xabarchiUzildi() {
+    guard bosqich != .tugadi else { return }
+    if qabulVaqt == nil {
+      if chiquvchi { yakunla("uzildi", masofadan: true) }
+      return
+    }
+    if xabarchiSoati == nil {
+      xabarchiSoati = Timer.scheduledTimer(withTimeInterval: Suhbat.ulanishKutish + 5, repeats: false) { [weak self] _ in
+        self?.yakunla("uzildi", masofadan: true)
+      }
+    }
+  }
+
+  private func pcYarat() {
+    guard pc == nil else { return }
+    let c = RTCConfiguration()
+    c.iceServers = malumot.ice
+    c.sdpSemantics = .unifiedPlan
+    c.bundlePolicy = .maxBundle
+    c.continualGatheringPolicy = .gatherContinually
+    c.iceCandidatePoolSize = 1
+    let bosh = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+    guard let p = Suhbat.zavod.peerConnection(with: c, constraints: bosh, delegate: self) else { return }
+    let t = Suhbat.zavod.audioTrack(with: Suhbat.zavod.audioSource(with: bosh), trackId: "ovoz")
+    t.isEnabled = !ovozsiz
+    p.add(t, streamIds: ["suhbat"])
+    mikrofon = t
+    pc = p
+  }
+
+  private var ulanganmi: Bool { pc?.connectionState == .connected }
+
+  private func taklif(qayta: Bool) {
+    guard chiquvchi, let p = pc, id != nil else { return }
+    if p.signalingState != .stable {
+      if let l = p.localDescription { sdpYubor(l) }
+      return
+    }
+    if qayta { p.restartIce() }
+    p.offer(for: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)) { [weak self] s, _ in
+      if let s = s { self?.mahalliy(p, s) }
+    }
+  }
+
+  private func mahalliy(_ p: RTCPeerConnection, _ s: RTCSessionDescription) {
+    p.setLocalDescription(s) { [weak self] xato in
+      DispatchQueue.main.async {
+        guard let self = self, self.pc === p else { return }
+        if let x = xato { NSLog("[shajara] suhbat: sdp \(x)"); return }
+        self.sdpYubor(p.localDescription ?? s)
+      }
+    }
+  }
+
+  private func sdpYubor(_ s: RTCSessionDescription) {
+    yubor("sdp", ["sdp": ["type": RTCSessionDescription.string(for: s.type), "sdp": s.sdp]])
+  }
+
+  private func sdpKeldi(_ tur: String, _ matn: String) {
+    guard let p = pc else { return }
+    for q in matn.components(separatedBy: "\n") where q.hasPrefix("a=candidate") { nomzodSana(&uzoqNomzod, q) }
+    let s = RTCSessionDescription(type: RTCSessionDescription.type(for: tur), sdp: matn)
+    p.setRemoteDescription(s) { [weak self] xato in
+      DispatchQueue.main.async {
+        guard let self = self, self.pc === p else { return }
+        if let x = xato { NSLog("[shajara] suhbat: narigi sdp \(x)"); return }
+        let k = self.kutilganIce
+        self.kutilganIce = []
+        for c in k { p.add(c) { _ in } }
+        guard tur == "offer" else { return }
+        p.answer(for: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)) { [weak self] j, _ in
+          if let j = j { self?.mahalliy(p, j) }
+        }
+      }
+    }
+  }
+
+  private func iceKeldi(_ x: [String: Any]) {
+    guard let c = x["candidate"] as? String, !c.isEmpty else { return }
+    nomzodSana(&uzoqNomzod, c)
+    let n = RTCIceCandidate(sdp: c, sdpMLineIndex: (x["sdpMLineIndex"] as? NSNumber)?.int32Value ?? 0, sdpMid: x["sdpMid"] as? String)
+    if let p = pc, p.remoteDescription != nil { p.add(n) { _ in } } else { kutilganIce.append(n) }
+  }
+
+  private func nomzodSana(_ q: inout [String: Int], _ satr: String) {
+    for t in ["host", "srflx", "relay"] where satr.contains(" typ \(t)") { q[t, default: 0] += 1 }
+  }
+
+  fileprivate func holatOzgardi(_ h: RTCPeerConnectionState) {
+    guard bosqich != .tugadi else { return }
+    NSLog("[shajara] suhbat: ulanish \(h.rawValue)")
+    if h == .connected { ulandi() } else if h == .failed { tiklashBoshla(darhol: true) } else if h == .disconnected { tiklashBoshla(darhol: false) }
+  }
+
+  private func ulandi() {
+    for s in [ulanishSoati, tiklashSoati, tiklashKech] { s?.invalidate() }
+    if tiklanmoqda {
+      tiklanmoqda = false
+      izohQoy(nil)
+      if boshlandi != nil { tashxis("tiklandi") }
+    }
+    guard boshlandi == nil else { return }
+    boshlandi = Date()
+    bosqichQoy(.gaplashilmoqda, "gaplashilmoqda")
+    ulandiXabar?()
+    pc?.statistics { [weak self] r in
+      let yol = Suhbat.yol(r)
+      DispatchQueue.main.async { self?.yubor("ulandi", yol.map { ["yol": $0] } ?? [:]) }
+    }
+    olchovBoshla()
+  }
+
+  private static func yol(_ r: RTCStatisticsReport) -> String? {
+    let s = r.statistics
+    guard let juftId = s.values.first(where: { $0.type == "transport" })?.values["selectedCandidatePairId"] as? String, let j = s[juftId] else { return nil }
+    let tur = { (k: String) -> String? in (j.values[k] as? String).flatMap { s[$0]?.values["candidateType"] as? String } }
+    return tur("remoteCandidateId") == "relay" ? "relay" : tur("localCandidateId")
+  }
+
+  private func aloqaTikla() {
+    guard pc != nil, bosqich != .tugadi else { return }
+    guard chiquvchi else { yubor("tikla"); return }
+    guard tiklashSoni < 6, Date().timeIntervalSince(oxirgiTiklash) >= 2.5 else { return }
+    tiklashSoni += 1
+    oxirgiTiklash = Date()
+    taklif(qayta: true)
+  }
+
+  private func tiklashBoshla(darhol: Bool) {
+    guard qabulVaqt != nil, bosqich != .tugadi else { return }
+    if !tiklanmoqda {
+      tiklanmoqda = true
+      if boshlandi != nil { izohQoy(m("tiklanmoqda")) }
+      tashxis("tiklanmoqda")
+      tiklashSoati = Timer.scheduledTimer(withTimeInterval: boshlandi != nil ? Suhbat.ulanishKutish : 8, repeats: false) { [weak self] _ in
+        guard let self = self, !self.ulanganmi, self.bosqich != .tugadi else { return }
+        let s = self.boshlandi != nil ? "uzildi" : "ulanmadi"
+        self.tashxis(s)
+        self.yubor("tugat")
+        self.yakunla(s, masofadan: true)
+      }
+    }
+    tiklashKech?.invalidate()
+    if darhol { aloqaTikla(); return }
+    tiklashKech = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in
+      if let s = self, !s.ulanganmi { s.aloqaTikla() }
+    }
+  }
+
+  private func tashxis(_ bosqich: String, _ ovoz: [String: Any]? = nil) {
+    var x: [String: Any] = ["bosqich": bosqich, "holat": Suhbat.iceHolat(pc?.iceConnectionState), "nomzod": nomzod, "uzoq": uzoqNomzod, "xato": iceXato,
+                            "ms": Int(Date().timeIntervalSince(qabulVaqt ?? Date()) * 1000)]
+    if let o = ovoz { x["ovoz"] = o }
+    yubor("tashxis", x)
+  }
+
+  private static func iceHolat(_ h: RTCIceConnectionState?) -> String {
+    switch h {
+    case .checking: return "checking"
+    case .connected: return "connected"
+    case .completed: return "completed"
+    case .failed: return "failed"
+    case .disconnected: return "disconnected"
+    case .closed: return "closed"
+    default: return "new"
+    }
+  }
+
+  private struct Olchov { var soniya = 0; var mik = -1.0; var ketdi = -1; var keldi = -1; var kel = -1.0 }
+  private var olchov: Olchov?
+  private var mikNol = 0
+  private var mikXabar = false
+  private var mikJimS = 0
+  private var kelJimS = 0
+
+  private func olchovBoshla() {
+    let reja: Set<Int> = [6, 12, 20, 30, 45, 60]
+    olchovSoati = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+      guard let self = self, let p = self.pc, let b = self.boshlandi else { return }
+      let s = Int(Date().timeIntervalSince(b).rounded())
+      p.statistics { [weak self] r in
+        var o = Olchov()
+        o.soniya = s
+        for x in r.statistics.values where (x.values["kind"] as? String) == "audio" {
+          let e = (x.values["totalAudioEnergy"] as? NSNumber)?.doubleValue
+          if x.type == "media-source" { o.mik = e ?? -1 }
+          if x.type == "outbound-rtp" { o.ketdi = (x.values["packetsSent"] as? NSNumber)?.intValue ?? -1 }
+          if x.type == "inbound-rtp" { o.keldi = (x.values["packetsReceived"] as? NSNumber)?.intValue ?? -1; o.kel = e ?? -1 }
+        }
+        DispatchQueue.main.async { self?.olchandi(o, yubor: reja.contains(s) || (s > 60 && s % 120 == 0)) }
+      }
+    }
+  }
+
+  private func olchandi(_ o: Olchov, yubor: Bool) {
+    guard bosqich == .gaplashilmoqda else { return }
+    if let a = olchov {
+      if !(o.mik - a.mik > 1e-8) { mikJimS += 1 }
+      if !(o.kel - a.kel > 1e-8) { kelJimS += 1 }
+    }
+    olchov = o
+
+    if o.mik == 0, !ovozsiz { mikNol += 1 } else { mikNol = 0 }
+    if mikNol >= 10, !mikXabar {
+      mikXabar = true
+      izohQoy(m("mikJim"))
+      self.yubor("mikjim", ["jim": true])
+    } else if mikXabar, o.mik > 0 {
+      mikXabar = false
+      if izoh == m("mikJim") { izohQoy(nil) }
+      self.yubor("mikjim", ["jim": false])
+    }
+    if yubor { olchovYubor(oxir: false) }
+  }
+
+  private func olchovYubor(oxir: Bool) {
+    guard let o = olchov else { return }
+    let e = { (x: Double) -> Int in x < 0 ? -1 : Int(min(2e9, x * 1e9)) }
+    NSLog("[shajara] suhbat: ovoz s=\(o.soniya) mik=\(e(o.mik)) ketdi=\(o.ketdi) keldi=\(o.keldi) kel=\(e(o.kel)) karnay=\(OvozYoli.karnayda) quloq=\(OvozYoli.quloqda)")
+    tashxis("ovoz", ["s": o.soniya, "mik": e(o.mik), "ket": o.ketdi, "kel": o.keldi, "kelE": e(o.kel), "el": 1, "yol": OvozYoli.quloqda ? 0 : OvozYoli.karnayda ? 1 : 2,
+                     "baland": OvozYoli.karnayda ? 1 : 0, "tuzat": mikXabar ? 3 : 0, "video": 0, "kam": 0, "oxir": oxir ? 1 : 0, "mj": mikJimS, "kj": kelJimS, "yt": 0])
+  }
+
+  private func yakunla(_ s: String, masofadan: Bool) {
+    guard bosqich != .tugadi else { return }
+    let gaplashildi = boshlandi != nil
+    for x in [ulanishSoati, tiklashSoati, tiklashKech, xabarchiSoati, olchovSoati] { x?.invalidate() }
+    ohangQoy(nil)
+    pc?.close()
+    pc = nil
+    mikrofon = nil
+    sabab = s
+    if s == "ulanmadi" { izohQoy(m("ulanmadiIzoh")) } else if gaplashildi { izohQoy(nil) }
+    let kalit = ["javobsiz", "rad", "band", "uzildi", "tugagan", "ulanmadi"].contains(s) ? s : "tugadi"
+    bosqichQoy(.tugadi, kalit)
+    NSLog("[shajara] suhbat tugadi: \(s)")
+
+    let ohangli = masofadan && ovozBor && s != "boshqa"
+    if ohangli { ohang.chal(.tugash); UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+    if !bekorKerak { yopKeyin() } else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self.xabarchi.yop() }
+    }
+    tugadiXabar?(s, ohangli ? 0.8 : 0)
+  }
+
+  private func yopKeyin() {
+    var ish = UIBackgroundTaskIdentifier.invalid
+    ish = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(ish) }
+    let x = xabarchi
+    x.uzildi = nil
+    x.yubor(["tur": "ping"]) {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        x.yop()
+        UIApplication.shared.endBackgroundTask(ish)
+      }
+    }
+  }
+
+  private func bosqichQoy(_ b: Bosqich, _ kalit: String) {
+    bosqich = b
+    holatMatni = m(kalit)
+    ozgardi?()
+  }
+
+  private func izohQoy(_ x: String?) {
+    izoh = x
+    ozgardi?()
+  }
+}
+
+extension Suhbat: RTCPeerConnectionDelegate {
+  func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCPeerConnectionState) {
+    DispatchQueue.main.async { [weak self] in if self?.pc === peerConnection { self?.holatOzgardi(newState) } }
+  }
+
+  func peerConnection(_ peerConnection: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, self.pc === peerConnection else { return }
+      self.nomzodSana(&self.nomzod, candidate.sdp)
+      self.yubor("ice", ["ice": ["candidate": candidate.sdp, "sdpMid": candidate.sdpMid ?? "0", "sdpMLineIndex": Int(candidate.sdpMLineIndex)]])
+    }
+  }
+
+  func peerConnection(_ peerConnection: RTCPeerConnection, didFailToGatherIceCandidate event: RTCIceCandidateErrorEvent) {
+    let k = Int(event.errorCode)
+    DispatchQueue.main.async { [weak self] in
+      if let s = self, s.iceXato.count < 5, !s.iceXato.contains(k) { s.iceXato.append(k) }
+    }
+  }
+
+  func peerConnection(_ peerConnection: RTCPeerConnection, didChange stateChanged: RTCSignalingState) {}
+  func peerConnection(_ peerConnection: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
+  func peerConnection(_ peerConnection: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
+  func peerConnectionShouldNegotiate(_ peerConnection: RTCPeerConnection) {}
+  func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {}
+  func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceGatheringState) {}
+  func peerConnection(_ peerConnection: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
+  func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {}
+}

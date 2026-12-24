@@ -32,5 +32,6 @@ enum Matn {
   static var oziUrinadi: String {
     tanla("Bir necha soniyada o‘zi qayta urinadi.", "Бир неча сонияда ўзи қайта уринади.", "بیر نېچه سانییده اوزی قیته اوریندی.")
   }
+  static var shajaraniOching: String { tanla("Shajarani oching", "Шажарани очинг", "شجرنی آچینگ") }
   static var qaytaUrinish: String { tanla("Qayta urinish", "Қайта уриниш", "قیته اورینیش") }
 }

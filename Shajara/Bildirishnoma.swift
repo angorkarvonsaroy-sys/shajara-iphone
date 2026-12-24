@@ -26,7 +26,11 @@ enum Bildirishnoma {
     UNUserNotificationCenter.current().getNotificationSettings { s in
       DispatchQueue.main.async {
         if s.authorizationStatus == .notDetermined {
-          UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in yangila() }
+          UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { bor, _ in
+
+            if bor { OvozYoli.ruxsatSora { _ in } }
+            yangila()
+          }
         } else if s.authorizationStatus == .denied {
           var manzil = UIApplication.openSettingsURLString
           if #available(iOS 16.0, *) { manzil = UIApplication.openNotificationSettingsURLString }

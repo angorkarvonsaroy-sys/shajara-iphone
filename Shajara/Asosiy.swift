@@ -290,6 +290,15 @@ final class Asosiy: UIViewController {
     (presentedViewController ?? self).present(oyna, animated: true)
   }
 
+  func mikrofonYoq(_ m: [String: String]) {
+    let a = UIAlertController(title: nil, message: m["mikrofon"], preferredStyle: .alert)
+    a.addAction(UIAlertAction(title: m["yopish"], style: .cancel))
+    a.addAction(UIAlertAction(title: m["sozlama"], style: .default) { _ in
+      if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+    })
+    _ = korsat(a)
+  }
+
   private func xabar(_ matn: String) {
     let a = UIAlertController(title: nil, message: matn, preferredStyle: .alert)
     a.addAction(UIAlertAction(title: "OK", style: .default))
@@ -305,6 +314,13 @@ extension Asosiy: WKNavigationDelegate {
     if ["about", "blob", "data"].contains(sxema) { decisionHandler(.allow); return }
     if Sayt.ichki(url) {
       if action.targetFrame?.isMainFrame ?? true { oxirgiUsulPost = action.request.httpMethod?.uppercased() == "POST" }
+
+      if action.targetFrame?.isMainFrame ?? true, Qongiroq.nusxa.sahifadan(url) {
+        decisionHandler(.cancel)
+        oxirgiManzil = oxirgiYaxshi
+        if oxirgiYaxshi == nil { DispatchQueue.main.async { [weak self] in self?.och(Sayt.bosh) } }
+        return
+      }
       decisionHandler(action.shouldPerformDownload ? .download : .allow)
       return
     }
@@ -421,7 +437,7 @@ extension Asosiy: WKUIDelegate {
     if !korsat(a) { completionHandler(nil) }
   }
 
-  private func korsat(_ a: UIAlertController) -> Bool {
+  fileprivate func korsat(_ a: UIAlertController) -> Bool {
     guard presentedViewController == nil, viewIfLoaded?.window != nil else { return false }
     present(a, animated: true)
     return true

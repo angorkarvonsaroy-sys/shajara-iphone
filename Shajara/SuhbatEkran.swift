@@ -1,0 +1,271 @@
+import AVFoundation
+import UIKit
+
+private enum Rang {
+  static func ikki(_ kun: Int, _ tun: Int) -> UIColor {
+    UIColor { t in
+      let x = t.userInterfaceStyle == .dark ? tun : kun
+      return UIColor(red: CGFloat((x >> 16) & 0xff) / 255, green: CGFloat((x >> 8) & 0xff) / 255, blue: CGFloat(x & 0xff) / 255, alpha: 1)
+    }
+  }
+  static let yashil = ikki(0x2F5D50, 0x8FC7B4)
+  static let doira = ikki(0xE9ECE6, 0x22302A)
+  static let qizil = ikki(0xB23A2F, 0xC4473B)
+  static let matn = ikki(0x2B2B26, 0xECE8DC)
+  static let xira = ikki(0x6B675C, 0xA9A799)
+}
+
+final class SuhbatEkran: UIViewController {
+  let suhbat: Suhbat
+  var tugat: (() -> Void)?
+  var ovozsiz: ((Bool) -> Void)?
+  var qayta: (() -> Void)?
+
+  private let rasm = UIImageView()
+  private let harf = UILabel()
+  private let nom = UILabel()
+  private let holat = UILabel()
+  private let vaqt = UILabel()
+  private let izoh = UILabel()
+  private lazy var ovozsizTugma = DumaloqTugma("mic.slash.fill") { [weak self] in if let s = self { s.ovozsiz?(!s.suhbat.ovozsiz) } }
+  private lazy var karnayTugma = DumaloqTugma("speaker.wave.2.fill") { [weak self] in OvozYoli.karnay(!OvozYoli.karnayda); self?.yangila() }
+  private lazy var tugatTugma = DumaloqTugma("phone.down.fill", rang: Rang.qizil) { [weak self] in self?.tugat?() }
+  private lazy var qaytaTugma = DumaloqTugma("phone.fill", rang: Rang.yashil) { [weak self] in self?.yop { self?.qayta?() } }
+  private lazy var yopTugma = DumaloqTugma("xmark") { [weak self] in self?.yop() }
+  private let kichik = UIButton(type: .system)
+  private var soat: Timer?
+  private var yopilyapti = false
+
+  init(_ s: Suhbat) {
+    suhbat = s
+    super.init(nibName: nil, bundle: nil)
+    modalPresentationStyle = .overFullScreen
+    modalTransitionStyle = .crossDissolve
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) ishlatilmaydi") }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = UIColor(named: "Fon")
+
+    let doira = UIView()
+    doira.backgroundColor = Rang.doira
+    doira.layer.cornerRadius = 66
+    doira.layer.borderWidth = 2
+    doira.layer.borderColor = Rang.yashil.resolvedColor(with: traitCollection).cgColor
+    doira.clipsToBounds = true
+    harf.text = suhbat.malumot.harf
+    harf.font = .systemFont(ofSize: 56, weight: .semibold)
+    harf.textColor = Rang.yashil
+    harf.textAlignment = .center
+    rasm.contentMode = .scaleAspectFill
+    for v in [harf, rasm] as [UIView] {
+      v.translatesAutoresizingMaskIntoConstraints = false
+      doira.addSubview(v)
+      NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: doira.topAnchor), v.bottomAnchor.constraint(equalTo: doira.bottomAnchor),
+                                   v.leadingAnchor.constraint(equalTo: doira.leadingAnchor), v.trailingAnchor.constraint(equalTo: doira.trailingAnchor)])
+    }
+    NSLayoutConstraint.activate([doira.widthAnchor.constraint(equalToConstant: 132), doira.heightAnchor.constraint(equalToConstant: 132)])
+    if let r = suhbat.malumot.rasm { Server.rasm(r) { [weak self] x in self?.rasm.image = x } }
+
+    nom.text = suhbat.malumot.nom
+    let shrift = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .title1)
+    nom.font = UIFont(descriptor: (shrift.withDesign(.serif) ?? shrift).withSymbolicTraits(.traitBold) ?? shrift, size: 0)
+    nom.textColor = Rang.yashil
+    holat.font = .preferredFont(forTextStyle: .headline)
+    holat.textColor = Rang.yashil
+    vaqt.font = .monospacedDigitSystemFont(ofSize: 32, weight: .regular)
+    vaqt.textColor = Rang.matn
+    izoh.font = .preferredFont(forTextStyle: .subheadline)
+    izoh.textColor = Rang.xira
+    for l in [nom, holat, vaqt, izoh] {
+      l.textAlignment = .center
+      l.numberOfLines = 0
+    }
+    nom.numberOfLines = 3
+    nom.adjustsFontSizeToFitWidth = true
+
+    let tepa = UIStackView(arrangedSubviews: [doira, nom, holat, vaqt, izoh])
+    tepa.axis = .vertical
+    tepa.alignment = .center
+    tepa.spacing = 12
+    tepa.setCustomSpacing(22, after: doira)
+    let tugmalar = UIStackView(arrangedSubviews: [ovozsizTugma, tugatTugma, karnayTugma, yopTugma, qaytaTugma])
+    tugmalar.axis = .horizontal
+    tugmalar.distribution = .fillEqually
+    tugmalar.alignment = .top
+    kichik.setImage(UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)), for: .normal)
+    kichik.tintColor = Rang.yashil
+    kichik.addTarget(self, action: #selector(yigish), for: .touchUpInside)
+    for v in [tepa, tugmalar, kichik] as [UIView] {
+      v.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(v)
+    }
+    let g = view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      kichik.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
+      kichik.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 8),
+      kichik.widthAnchor.constraint(equalToConstant: 48), kichik.heightAnchor.constraint(equalToConstant: 48),
+      tepa.topAnchor.constraint(equalTo: g.topAnchor, constant: 84),
+      tepa.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 28),
+      tepa.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -28),
+      tugmalar.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 16),
+      tugmalar.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -16),
+      tugmalar.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -36),
+      tepa.bottomAnchor.constraint(lessThanOrEqualTo: tugmalar.topAnchor, constant: -16),
+    ])
+    ovozsizTugma.yozuv = suhbat.m("ovozsiz")
+    karnayTugma.yozuv = suhbat.m("karnay")
+    tugatTugma.yozuv = suhbat.m("tugatish")
+    qaytaTugma.yozuv = suhbat.m("qayta")
+    yopTugma.yozuv = suhbat.m("yopish")
+    kichik.accessibilityLabel = suhbat.m("yopish")
+    NotificationCenter.default.addObserver(self, selector: #selector(yolOzgardi), name: AVAudioSession.routeChangeNotification, object: nil)
+    soat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.vaqtYoz() }
+    yangila()
+  }
+
+  deinit { soat?.invalidate() }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    UIDevice.current.isProximityMonitoringEnabled = false
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    yangila()
+  }
+
+  @objc private func yolOzgardi() { DispatchQueue.main.async { [weak self] in self?.yangila() } }
+
+  static func davomiyligi(_ s: Suhbat) -> String? {
+    s.boshlandi.map { b in
+      let n = max(0, Int(Date().timeIntervalSince(b)))
+      return String(format: "%02d:%02d", n / 60, n % 60)
+    }
+  }
+
+  private func vaqtYoz() {
+    guard suhbat.bosqich != .tugadi else { return }
+    vaqt.text = SuhbatEkran.davomiyligi(suhbat)
+  }
+
+  func yangila() {
+    guard isViewLoaded else { return }
+    let tugadi = suhbat.bosqich == .tugadi
+    holat.text = suhbat.holatMatni
+    izoh.text = suhbat.izoh
+    izoh.isHidden = (suhbat.izoh ?? "").isEmpty
+    vaqt.isHidden = suhbat.boshlandi == nil
+    if vaqt.text == nil { vaqtYoz() }
+    ovozsizTugma.isHidden = tugadi
+    karnayTugma.isHidden = tugadi
+    tugatTugma.isHidden = tugadi
+    kichik.isHidden = tugadi
+    qaytaTugma.isHidden = !tugadi
+    yopTugma.isHidden = !tugadi
+    ovozsizTugma.bosiq = suhbat.ovozsiz
+    karnayTugma.bosiq = OvozYoli.karnayda
+
+    UIDevice.current.isProximityMonitoringEnabled = !tugadi && OvozYoli.quloqda && view.window != nil
+
+    if tugadi, suhbat.boshlandi != nil, !yopilyapti {
+      yopilyapti = true
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in self?.yop() }
+    }
+  }
+
+  func yop(_ keyin: (() -> Void)? = nil) {
+    if presentingViewController == nil { keyin?(); return }
+    dismiss(animated: true, completion: keyin)
+  }
+
+  @objc private func yigish() {
+    let e = self
+    dismiss(animated: true) { Asosiy.nusxa?.tasmaQoy(e) }
+  }
+}
+
+private final class DumaloqTugma: UIControl {
+  private let doira = UIImageView()
+  private let matn = UILabel()
+  private let rang: UIColor?
+  private let ish: () -> Void
+  var yozuv: String? { didSet { matn.text = yozuv; accessibilityLabel = yozuv } }
+  var bosiq = false { didSet { boya() } }
+
+  init(_ belgi: String, rang: UIColor? = nil, _ ish: @escaping () -> Void) {
+    self.rang = rang
+    self.ish = ish
+    super.init(frame: .zero)
+    isAccessibilityElement = true
+    accessibilityTraits = .button
+    doira.image = UIImage(systemName: belgi, withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold))
+    doira.contentMode = .center
+    doira.layer.cornerRadius = 36
+    doira.clipsToBounds = true
+    matn.font = .preferredFont(forTextStyle: .footnote)
+    matn.textColor = Rang.matn
+    matn.textAlignment = .center
+    matn.numberOfLines = 2
+    let u = UIStackView(arrangedSubviews: [doira, matn])
+    u.axis = .vertical
+    u.alignment = .center
+    u.spacing = 8
+    u.isUserInteractionEnabled = false
+    u.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(u)
+    NSLayoutConstraint.activate([
+      doira.widthAnchor.constraint(equalToConstant: 72), doira.heightAnchor.constraint(equalToConstant: 72),
+      u.topAnchor.constraint(equalTo: topAnchor), u.bottomAnchor.constraint(equalTo: bottomAnchor),
+      u.leadingAnchor.constraint(equalTo: leadingAnchor), u.trailingAnchor.constraint(equalTo: trailingAnchor),
+    ])
+    addTarget(self, action: #selector(bosildi), for: .touchUpInside)
+    boya()
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) ishlatilmaydi") }
+
+  private func boya() {
+    doira.backgroundColor = rang ?? (bosiq ? Rang.yashil : Rang.doira)
+    doira.tintColor = rang != nil ? .white : (bosiq ? UIColor(named: "Fon") : Rang.yashil)
+    accessibilityTraits = bosiq ? [.button, .selected] : .button
+  }
+
+  override var isHighlighted: Bool { didSet { alpha = isHighlighted ? 0.6 : 1 } }
+
+  @objc private func bosildi() { ish() }
+}
+
+extension Asosiy {
+  private static let tasmaBelgi = 486
+
+  func ekranKorsat(_ e: SuhbatEkran) {
+    guard isViewLoaded, view.window != nil else { return }
+    tasmaOl()
+    guard presentedViewController !== e else { return }
+    e.overrideUserInterfaceStyle = view.backgroundColor?.yorugmi == false ? .dark : .light
+    if let p = presentedViewController { p.dismiss(animated: false) { [weak self] in self?.present(e, animated: true) } } else { present(e, animated: true) }
+  }
+
+  func tasmaOl() { view.viewWithTag(Asosiy.tasmaBelgi)?.removeFromSuperview() }
+
+  func tasmaQoy(_ e: SuhbatEkran) {
+    guard e.suhbat.bosqich != .tugadi else { return }
+    tasmaOl()
+    let t = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in self?.ekranKorsat(e) })
+    t.tag = Asosiy.tasmaBelgi
+    t.backgroundColor = UIColor(red: 0x2F / 255, green: 0x5D / 255, blue: 0x50 / 255, alpha: 1)
+    t.setTitleColor(.white, for: .normal)
+    t.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
+    t.setTitle(e.suhbat.m("suhbatga"), for: .normal)
+    t.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(t)
+    NSLayoutConstraint.activate([
+      t.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), t.heightAnchor.constraint(equalToConstant: 40),
+      t.leadingAnchor.constraint(equalTo: view.leadingAnchor), t.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+    ])
+  }
+}
