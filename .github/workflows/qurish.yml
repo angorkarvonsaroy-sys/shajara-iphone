@@ -38,6 +38,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Intel Mac bir necha barobar sekin: boshqasi bo'lmasagina navbat oladi
+          [ "${{ matrix.mac }}" = macos-26-intel ] && sleep 300
           if gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/qurish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -f sha="$GITHUB_SHA" >/dev/null 2>&1; then echo "men=1" >> "$GITHUB_OUTPUT"; fi
           X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); sudo xcode-select -s "$X"; xcodebuild -version
       - uses: actions/checkout@v5
@@ -68,8 +70,12 @@ jobs:
               for x in d[rt]:
                   if x["name"] in ("iPhone 17","iPhone 16"): print(x["udid"]); sys.exit()
           ')
-          TEST_RUNNER_ISH=$ISH xcodebuild -project Shajara.xcodeproj -scheme Shajara -destination "id=$UDID" -derivedDataPath build test >/tmp/ui.log 2>&1
-          NATIJA=$?
+          sina() { TEST_RUNNER_ISH=$ISH xcodebuild -project Shajara.xcodeproj -scheme Shajara -destination "id=$UDID" -derivedDataPath build test >/tmp/ui.log 2>&1; }
+          sina; NATIJA=$?
+          # Simulyatorning o'zi ochilmagan bo'lsa (birorta sinov boshlanmagan) — bir marta qayta; yiqilgan sinov qayta yurmaydi
+          if [ $NATIJA != 0 ] && ! grep -qE "Test Case .*(passed|failed)" /tmp/ui.log; then
+            tail -25 /tmp/ui.log | cut -c1-300; xcrun simctl shutdown all; sina; NATIJA=$?
+          fi
           grep -E "Test Case .*(passed|failed)|: error: |error:" /tmp/ui.log | cut -c1-600 | sort -u | head -30
           # Ovozli suhbat: ovoz qurilmasi bo'lmagan Mac'ga soxta qurilma, narigi tomonda Chrome
           HOMEBREW_NO_AUTO_UPDATE=1 brew install -q --cask blackhole-2ch >/tmp/bh.log 2>&1 && sudo killall coreaudiod; sleep 3
