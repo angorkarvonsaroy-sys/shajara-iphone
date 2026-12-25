@@ -60,28 +60,10 @@ enum OvozYoli {
 
   static func ozim(_ yoq: Bool) {
     let s = RTCAudioSession.sharedInstance()
-    let t0 = CACurrentMediaTime()
-    #if DEBUG
-    let usul = Asosiy.sinovArgument("-sinov-yechim") ?? "0"
-    #else
-    let usul = "0"
-    #endif
     if !yoq { s.isAudioEnabled = false }
-    let t1 = CACurrentMediaTime()
-    if !yoq, usul == "2" { NSLog("[shajara] olchov ozim: ochirilmadi, enabled \(Int((t1 - t0) * 1000))"); return }
-    let ish: () -> Void = {
-      let t2 = CACurrentMediaTime()
-      s.lockForConfiguration()
-      do { try s.setActive(yoq) } catch { NSLog("[shajara] ovoz yoqilmadi: \(error)") }
-      s.unlockForConfiguration()
-      let t3 = CACurrentMediaTime()
-      if !yoq, usul == "1" {
-        let a = AVAudioSession.sharedInstance()
-        do { try a.setCategory(.playback, mode: .default, options: []) } catch { NSLog("[shajara] rejim: \(error)") }
-      }
-      NSLog("[shajara] olchov ozim \(yoq) usul \(usul): enabled \(Int((t1 - t0) * 1000)) setActive \(Int((t3 - t2) * 1000)) rejim \(Int((CACurrentMediaTime() - t3) * 1000)) ms")
-    }
-    if !yoq, usul == "1" { DispatchQueue.global(qos: .userInitiated).async(execute: ish) } else { ish() }
+    s.lockForConfiguration()
+    do { try s.setActive(yoq) } catch { NSLog("[shajara] ovoz yoqilmadi: \(error)") }
+    s.unlockForConfiguration()
     if yoq { s.isAudioEnabled = true }
   }
 
@@ -809,9 +791,7 @@ final class Suhbat: NSObject {
     uzoqKamera = false
     kamera?.ochir()
     videoJonatgich = nil
-    let tp = CACurrentMediaTime()
     pc?.close()
-    NSLog("[shajara] olchov close \(Int((CACurrentMediaTime() - tp) * 1000)) ms")
     pc = nil
     mikrofon = nil
     sabab = s

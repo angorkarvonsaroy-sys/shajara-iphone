@@ -1,9 +1,7 @@
-// Ovozli suhbat sinovi: kichik soxta server + haqiqiy Chrome (soxta mikrofon) + simulyatordagi ilova.
 import { createServer } from 'node:http';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { WebSocketServer } from 'ws';
-import { readFileSync } from 'node:fs';
 
 const { UDID, ISH = '/tmp/sinov' } = process.env;
 const S = 'http://localhost:4100';
@@ -41,31 +39,6 @@ window.olcha = async () => { const r = { ulanish: pc.connectionState, keldi: 0, 
 window.yop = () => { pc.close(); ws.close(); };
 </script>`;
 
-const OVOZ = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ovoz</title><style>body{margin:0;font:17px -apple-system;background:#f6f3ea;height:100vh;overflow:hidden}#t{position:fixed;right:16px;bottom:16px;width:42px;height:42px;border-radius:50%;border:0;background:#2f5d4b;color:#fff;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none}</style><p>ovoz sinovi</p><button id="t" aria-label="mikrofon">M</button><script>
-const log=(...a)=>fetch('/log',{method:'POST',body:a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' ')});
-const T=(ms)=>new Promise(r=>setTimeout(r,ms));
-let ozi=null;
-const chal=(src,tur)=>new Promise(async(hal)=>{const a=document.createElement('audio');a.preload='none';document.body.appendChild(a);let u=src;if(tur==='blob'){u=URL.createObjectURL(await (await fetch(src)).blob());}
- const h={};const t0=performance.now();const b=(n)=>{if(!(n in h))h[n]=Math.round(performance.now()-t0);};
- for(const n of ['loadstart','loadedmetadata','canplay','canplaythrough','playing','waiting','stalled','suspend','error'])a.addEventListener(n,()=>b(n));
- a.src=u;a.play().then(()=>b('play'),(e)=>{h.rad=e.name;});
- let otgan=0;while(performance.now()-t0<20000){if(a.currentTime>0.05){b('ovoz');break;}if(a.error)break;await T(15);}
- await T(900);otgan=+a.currentTime.toFixed(2);h.t=otgan;h.uz=isFinite(a.duration)?+a.duration.toFixed(1):String(a.duration);if(a.error)h.xato=a.error.code+' '+a.error.message;a.pause();a.removeAttribute('src');a.load();a.remove();hal(h);});
-const yoz=async(ms)=>{const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:false}});const m=new MediaRecorder(s,{mimeType:'audio/mp4;codecs=mp4a.40.2'});const k=[];m.ondataavailable=e=>e.data.size&&k.push(e.data);m.start(1000);await T(ms);await new Promise(r=>{m.onstop=r;m.stop();});s.getTracks().forEach(q=>q.stop());const b=new Blob(k,{type:'audio/mp4'});await fetch('/ozi',{method:'POST',body:b});ozi='/f/ozi.mp4';return b.size;};
-const qator=async(nom)=>{let l=performance.now(),g=0,sg=0;const tm=setInterval(()=>{const h=performance.now();g=Math.max(g,h-l);l=h;},30);
- for(const k of ['blob','tarmoq','blob','tarmoq']){g=0;l=performance.now();const r=await chal('/f/b.mp4?q='+Math.random(),k);r.qotdi=Math.round(g);await log('NATIJA',nom,'b.mp4',k,r,new Date().toISOString().slice(17,23));}clearInterval(tm);};
-let ishda=0;
-const tekshir=async()=>{if(ishda)return;const j=await (await fetch('/navbat')).json().catch(()=>({}));if(!j.nom)return;ishda=1;try{if(j.tur)await T(j.tur);if(j.yoz){const n=await yoz(3000);await log('yozildi',n);}await qator(j.nom);}catch(e){await log('XATO',e.name,e.message);}await fetch('/tugadi',{method:'POST'});ishda=0;};
-setInterval(tekshir,500);
-const t=document.getElementById('t');let q=null;
-t.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
-t.addEventListener('pointerdown',e=>{try{t.setPointerCapture(e.pointerId);}catch(x){}q={x:e.clientX,y:e.clientY,b:performance.now(),n:0,m:[]};});
-t.addEventListener('pointermove',e=>{if(!q)return;q.n++;const d=Math.round(q.y-e.clientY);q.d=d;for(const c of [22,60])if(d>=c&&!q['o'+c])q['o'+c]=Math.round(performance.now()-q.b);});
-for(const k of ['pointerup','pointercancel'])t.addEventListener(k,()=>{if(q)log('BARMOQ',k,'ms',String(Math.round(performance.now()-q.b)),{harakat:q.n,tepaga:q.d||0,px22:q.o22,px60:q.o60});q=null;});
-log('sahifa ochildi',document.visibilityState);
-</script>`;
-let navbat = null; let bajarildi = 0; let ozi = null;
-const FAYL = (n) => (n === 'ozi.mp4' ? ozi : readFileSync('/tmp/qs/' + n));
 const http = createServer((req, res) => {
   const u = new URL(req.url, S);
   if (u.pathname !== '/narigi') sorov += 1;
@@ -75,18 +48,9 @@ const http = createServer((req, res) => {
   if (u.pathname === '/qongiroq/nativ/2') { json(200, { ok: true, video: videoli, vm: true, nom: 'Sherzod Sinovov', harf: 'S', rasm: null, matn, iceServers: [] }); return; }
   if (u.pathname.startsWith('/qongiroq/nativ/')) { json(403, { ok: false }); return; }
   if (u.pathname === '/qongiroq/3') sahifa += 1;
-  if (u.pathname === '/navbat') { const n = navbat; navbat = null; json(200, n || {}); return; }
-  if (u.pathname === '/tugadi') { bajarildi += 1; json(200, {}); return; }
-  if (u.pathname === '/log' || u.pathname === '/ozi') { const k = []; req.on('data', (x) => k.push(x)); req.on('end', () => { const t = Buffer.concat(k); if (u.pathname === '/ozi') ozi = t; else console.log(`::notice::${t.toString().slice(0, 500)}`); json(200, {}); }); return; }
-  if (u.pathname.startsWith('/f/')) {
-    const f = FAYL(u.pathname.slice(3)); const tur = u.pathname.endsWith('webm') ? 'audio/webm' : 'audio/mp4'; const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
-    const a = r ? Number(r[1]) : 0, z = r && r[2] ? Math.min(Number(r[2]), f.length - 1) : f.length - 1; const b = f.subarray(a, z + 1);
-    res.writeHead(r ? 206 : 200, { 'content-type': tur, 'content-length': b.length, 'accept-ranges': 'bytes', 'cache-control': 'private, no-store', ...(r ? { 'content-range': `bytes ${a}-${z}/${f.length}` } : {}) });
-    if (!u.searchParams.has('sekin')) { res.end(b); return; }
-    let j = 0; const q = Math.ceil(f.length / 20); const s = setInterval(() => { if (j >= b.length || res.destroyed) { clearInterval(s); res.end(); return; } res.write(b.subarray(j, j + q)); j += q; }, 100); return; // butun fayl ~2 soniyada
-  }
   if (req.method === 'POST') { json(200, { ok: true }); return; }
-  res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(OVOZ);
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="background:#f6f3ea;font:22px serif;padding:40px 24px"><h1>Sinov sahifasi</h1><p><a href="/qongiroq/2">Qo‘ng‘iroq qilish</a></p>');
 });
 const wss = new WebSocketServer({ server: http });
 wss.on('connection', (w, req) => {
@@ -153,20 +117,24 @@ const suhbat = async (nom, chaqiruvchi, boshla, video = false) => {
   }
   ber(ilova, { tur: 'tugadi', id, sabab: 'tugatildi', narigi: true });
   await tinch(1200); rasm(`${nom}-tugadi`);
-  rasm(`${nom}-keyin`);
+  await tinch(2500); rasm(`${nom}-keyin`);
   await p.evaluate(() => window.yop());
 };
 try {
   sim('privacy', UDID, 'grant', 'microphone', 'uz.abrorxatib.shajara');
   sim('privacy', UDID, 'grant', 'camera', 'uz.abrorxatib.shajara');
-  // Simulyator birinchi ochilishda juda sekin — avval ilova bir marta ochilib, server bilan gaplashsin
   och(); console.log('ilova ochildi', await kut(() => sorov > 0, 240), sorov); await tinch(4000);
-  const qator = async (nom, tur) => { const n = bajarildi; navbat = { nom, tur }; console.log(`::notice::${nom}: ${await kut(() => bajarildi > n, 200) ? 'tugadi' : 'TUGAMADI'}`); };
-  await qator('yangi ochilgan');
-  for (const [nom, usul, tur] of [['asl', '0', 0], ['asl kech', '0', 15000], ['usul1', '1', 0], ['usul2', '2', 0], ['asl ikki', '0', 0], ['usul1 ikki', '1', 0]]) {
-    await suhbat(nom.replace(' ', '-'), true, async () => { och('-sinov-qongiroq', String(id), '-sinov-yechim', usul); });
-    await qator(nom, tur);
-  }
+  await suhbat('kelgan', true, async () => { och('-sinov-qongiroq', String(id)); });
+  tek('kelgan: uyg‘ondim va olmoqda', uygondi > 0 && kelgan.includes('olmoqda'), { uygondi });
+  await suhbat('ketgan', false, async () => {
+    och('-ochish', `${S}/qongiroq/2`, '-sinov-video', '14', '-sinov-almash', '40');
+    await kut(() => kelgan.includes('chaqir'), 40);
+    await tinch(3000); rasm('ketgan-jiringlamoqda');
+    ber(chrome, { tur: 'qabul', id }); ber(ilova, { tur: 'qabul', id });
+  });
+  await suhbat('kelgan video', true, async () => { och('-sinov-qongiroq', String(id)); }, true);
+  och('-ochish', `${S}/qongiroq/3`);
+  tek('server rad etsa — sahifaning o‘zi ochiladi', await kut(() => sahifa > 0, 30), { sahifa });
 } catch (e) { tek('sinov to‘xtadi', false, String(e.stack).slice(0, 600)); }
 await b.close();
 process.exit(xato ? 1 : 0);

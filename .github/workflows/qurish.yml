@@ -52,6 +52,10 @@ jobs:
           set -euo pipefail
           HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen >/dev/null 2>&1
           xcodegen generate
+          xcodebuild -project Shajara.xcodeproj -scheme Shajara -configuration Release -destination generic/platform=iOS -derivedDataPath /tmp/qur \
+            CODE_SIGNING_ALLOWED=NO build >/tmp/qur.log 2>&1 || { grep -E "error:" /tmp/qur.log | sort -u | head -20; exit 1; }
+          grep -E "warning: " /tmp/qur.log | grep "\.swift" | sort -u | head || true
+          [ "$(plutil -extract UIDeviceFamily json -o - /tmp/qur/Build/Products/Release-iphoneos/Shajara.app/Info.plist)" = "[1]" ] || { echo "::warning::faqat iPhone emas"; exit 1; }
       - name: Simulyator sinovi
         id: sinov
         if: steps.nusxa.outcome == 'success'
@@ -66,20 +70,26 @@ jobs:
               for x in d[rt]:
                   if x["name"] in ("iPhone 17","iPhone 16"): print(x["udid"]); sys.exit()
           ')
-          xcodebuild -project Shajara.xcodeproj -scheme Shajara -destination "id=$UDID" -derivedDataPath build build-for-testing >/tmp/b.log 2>&1 || { grep -E "error:" /tmp/b.log | sort -u | head; exit 1; }
-          NATIJA=0
+          sina() { TEST_RUNNER_ISH=$ISH xcodebuild -project Shajara.xcodeproj -scheme Shajara -destination "id=$UDID" -derivedDataPath build test >/tmp/ui.log 2>&1; }
+          xcrun swiftc -O Shajara/OvozKuch.swift Sinov/kuch/main.swift -o /tmp/kuch && /tmp/kuch || KUCH=1
+          sina; NATIJA=$?
+          # Simulyatorning o'zi ochilmagan bo'lsa (birorta sinov boshlanmagan) — bir marta qayta; yiqilgan sinov qayta yurmaydi
+          if [ $NATIJA != 0 ] && ! grep -qE "Test Case .*(passed|failed)" /tmp/ui.log; then
+            tail -25 /tmp/ui.log | cut -c1-300; xcrun simctl shutdown all; sina; NATIJA=$?
+          fi
+          grep -E "Test Case .*(passed|failed)|: error: |error:" /tmp/ui.log | cut -c1-600 | sort -u | head -30
           # Ovozli suhbat: ovoz qurilmasi bo'lmagan Mac'ga soxta qurilma, narigi tomonda Chrome
           HOMEBREW_NO_AUTO_UPDATE=1 brew install -q --cask blackhole-2ch >/tmp/bh.log 2>&1 && sudo killall coreaudiod; sleep 3
           # Mikrofon jim turmasin (past ovoz — ilova uni ko'tarishi kerak): ovoz shu soxta qurilmaga chalinadi, simulyator uni mikrofon deb eshitadi
           HOMEBREW_NO_AUTO_UPDATE=1 brew install -q switchaudio-osx >/dev/null 2>&1; for t in input output system; do SwitchAudioSource -t $t -s "BlackHole 2ch"; done
           say -o /tmp/gap.aiff "Hello, how are you doing today? I am calling to ask about the family. We are all fine here, thank you very much." || cp /System/Library/Sounds/Submarine.aiff /tmp/gap.aiff
           (while :; do afplay -v 0.12 /tmp/gap.aiff; done >/dev/null 2>&1 &)
-          mkdir -p /tmp/qs && cp Sinov/qongiroq.mjs Sinov/ovoz/* /tmp/qs/ && (cd /tmp/qs && npm init -y >/dev/null && npm i --no-audit --no-fund ws@8 playwright-core@1 >/tmp/npm.log 2>&1)
+          mkdir -p /tmp/qs && cp Sinov/qongiroq.mjs /tmp/qs/ && (cd /tmp/qs && npm init -y >/dev/null && npm i --no-audit --no-fund ws@8 playwright-core@1 >/tmp/npm.log 2>&1)
           xcrun simctl boot "$UDID" 2>/dev/null; xcrun simctl bootstatus "$UDID" -b >/dev/null
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Shajara.app
           (xcrun simctl spawn "$UDID" log stream --level debug --predicate 'eventMessage CONTAINS "[shajara]"' >/tmp/ilova.log 2>&1 &)
-          NODE_PATH=/tmp/qs/node_modules UDID=$UDID node /tmp/qs/qongiroq.mjs || NATIJA=1
-          grep -F "[shajara]" /tmp/ilova.log | sed -E 's/^([0-9-]+ [0-9:.]+).*\[shajara\]/ILOVA \1/' | tail -120
+          UDID=$UDID node /tmp/qs/qongiroq.mjs || NATIJA=1
+          grep -F "[shajara]" /tmp/ilova.log | sed 's/.*\[shajara\]/ILOVA/' | tail -60
           cd "$ISH" && for f in *.png; do [ -f "$f" ] && sips -Z 1000 -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null 2>&1; rm -f "$f"; done
           [ -z "${KUCH:-}" ] || NATIJA=1
           exit $NATIJA
@@ -92,7 +102,7 @@ jobs:
           qoy() { git init -q -b "$1" "$T/$1"; cp $2 "$T/$1/"; git -C "$T/$1" add -A; git -C "$T/$1" commit -qm "${GITHUB_SHA::7}"; git -C "$T/$1" push -qf "$URL" "HEAD:$1"; }
           if ls /tmp/sinov/*.jpg >/dev/null 2>&1; then qoy rasm "/tmp/sinov/*.jpg"; fi
           echo "::notice::nusxa ${{ steps.nusxa.outcome }}, sinov ${{ steps.sinov.outcome }}"
-          exit 0
+          [ "${{ steps.sinov.outcome }}" = success ] || exit 0
           mkdir -p /tmp/nusxa; (cd /tmp/qur/Build/Products/Release-iphoneos && zip -qry /tmp/nusxa/Shajara.app.zip Shajara.app)
           python3 - /tmp/qur/Build/Products/Release-iphoneos/Shajara.app/Info.plist "$GITHUB_SHA" <<'PY'
           import hashlib, json, plistlib, sys

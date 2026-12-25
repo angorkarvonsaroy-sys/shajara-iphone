@@ -65,12 +65,6 @@ extension Asosiy {
   }
 
   func sinovBoshla(_ boshlash: URL) {
-    var oldin = CACurrentMediaTime()
-    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-      let h = CACurrentMediaTime()
-      if h - oldin > 0.4 { NSLog("[shajara] olchov asosiy oqim band edi \(Int((h - oldin) * 1000)) ms") }
-      oldin = h
-    }
     let boshla = { [weak self] in
       self?.och(boshlash)
       if Asosiy.sinovBormi("-tashxis") { DispatchQueue.main.asyncAfter(deadline: .now() + 9) { self?.tashxis() } }
