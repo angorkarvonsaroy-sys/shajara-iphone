@@ -1,0 +1,19 @@
+# Vaqtinchalik sinov
+name: iPhone sahifa
+on:
+  push:
+    branches: ['claude/dumaloq-oqim-sinov']
+permissions: { contents: write }
+concurrency: { group: ios-sahifa, cancel-in-progress: true }
+jobs:
+  korish:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash sinov-oqim/mac.sh
+      - if: always()
+        run: |
+          git config user.name "shajara-ios-sinov"; git config user.email "sinov@users.noreply.github.com"
+          git add -A sinov-oqim/natija && git commit -qm "iPhone sahifa sinovi natijasi [skip ci]" || exit 0
+          for n in 1 2 3; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && break; sleep 4; done
