@@ -198,7 +198,8 @@ final class Suhbat: NSObject {
   private static let ulanishKutish: TimeInterval = 20
   private static let zavod: RTCPeerConnectionFactory = {
     RTCInitializeSSL()
-    let o = RTCDefaultAudioProcessingModule(config: nil, capturePostProcessingDelegate: KetganOvoz.bitta, renderPreProcessingDelegate: nil)
+    let o = RTCDefaultAudioProcessingModule(config: nil, capturePostProcessingDelegate: nil, renderPreProcessingDelegate: nil)
+    o.capturePostProcessingDelegate = KetganOvoz.bitta
     return RTCPeerConnectionFactory(audioDeviceModuleType: .platformDefault, bypassVoiceProcessing: false, encoderFactory: RTCDefaultVideoEncoderFactory(),
                                     decoderFactory: RTCDefaultVideoDecoderFactory(), audioProcessingModule: o)
   }()
