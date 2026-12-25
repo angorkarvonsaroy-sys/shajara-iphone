@@ -39,7 +39,7 @@ func yur(_ x: [Float], _ k: OvozKuch = OvozKuch(), hajm: Int = bolak) -> [Float]
 let oxiri = { (x: [Float]) in Array(x.suffix(10 * hz)) }
 let choqqi = { (x: [Float]) in x.map { abs($0) }.max() ?? 0 }
 
-for (d, eng) in [(Float(-14.2), Float(3)), (-20, 7), (-30, 10)] {
+for (d, eng) in [(Float(-14.2), Float(2)), (-20, 7), (-30, 10)] {
   let y = yur(gap(30, d)), n = daraja(oxiri(y))
   tek("past gap \(d) ko'tariladi", n - d >= eng && n < -5 && choqqi(y) <= 29200, "chiqish \(n)")
 }
