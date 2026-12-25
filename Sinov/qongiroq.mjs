@@ -52,9 +52,10 @@ const chal=(src,tur)=>new Promise(async(hal)=>{const a=document.createElement('a
  let otgan=0;while(performance.now()-t0<20000){if(a.currentTime>0.05){b('ovoz');break;}if(a.error)break;await T(15);}
  await T(900);otgan=+a.currentTime.toFixed(2);h.t=otgan;h.uz=isFinite(a.duration)?+a.duration.toFixed(1):String(a.duration);if(a.error)h.xato=a.error.code+' '+a.error.message;a.pause();a.removeAttribute('src');a.load();a.remove();hal(h);});
 const yoz=async(ms)=>{const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:false}});const m=new MediaRecorder(s,{mimeType:'audio/mp4;codecs=mp4a.40.2'});const k=[];m.ondataavailable=e=>e.data.size&&k.push(e.data);m.start(1000);await T(ms);await new Promise(r=>{m.onstop=r;m.stop();});s.getTracks().forEach(q=>q.stop());const b=new Blob(k,{type:'audio/mp4'});await fetch('/ozi',{method:'POST',body:b});ozi='/f/ozi.mp4';return b.size;};
-const qator=async(nom)=>{for(const f of ['a.mp4','a.webm','b.mp4'].concat(ozi?['ozi.mp4']:[]))for(const k of ['tarmoq','sekin','blob']){const r=await chal('/f/'+f+(k==='sekin'?'?sekin=1':'?q='+Math.random()),k);await log('NATIJA',nom,f,k,r);}};
+const qator=async(nom)=>{let l=performance.now(),g=0,sg=0;const tm=setInterval(()=>{const h=performance.now();g=Math.max(g,h-l);l=h;},30);
+ for(const k of ['blob','tarmoq','blob','tarmoq']){g=0;l=performance.now();const r=await chal('/f/b.mp4?q='+Math.random(),k);r.qotdi=Math.round(g);await log('NATIJA',nom,'b.mp4',k,r,new Date().toISOString().slice(17,23));}clearInterval(tm);};
 let ishda=0;
-const tekshir=async()=>{if(ishda)return;const j=await (await fetch('/navbat')).json().catch(()=>({}));if(!j.nom)return;ishda=1;try{if(j.yoz){const n=await yoz(3000);await log('yozildi',n);}await qator(j.nom);}catch(e){await log('XATO',e.name,e.message);}await fetch('/tugadi',{method:'POST'});ishda=0;};
+const tekshir=async()=>{if(ishda)return;const j=await (await fetch('/navbat')).json().catch(()=>({}));if(!j.nom)return;ishda=1;try{if(j.tur)await T(j.tur);if(j.yoz){const n=await yoz(3000);await log('yozildi',n);}await qator(j.nom);}catch(e){await log('XATO',e.name,e.message);}await fetch('/tugadi',{method:'POST'});ishda=0;};
 setInterval(tekshir,500);
 const t=document.getElementById('t');let q=null;
 t.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
@@ -160,16 +161,12 @@ try {
   sim('privacy', UDID, 'grant', 'camera', 'uz.abrorxatib.shajara');
   // Simulyator birinchi ochilishda juda sekin — avval ilova bir marta ochilib, server bilan gaplashsin
   och(); console.log('ilova ochildi', await kut(() => sorov > 0, 240), sorov); await tinch(4000);
-  const qator = async (nom, yoz) => { const n = bajarildi; navbat = { nom, yoz }; console.log(`::notice::${nom}: ${await kut(() => bajarildi > n, 200) ? 'tugadi' : 'TUGAMADI'}`); };
+  const qator = async (nom, tur) => { const n = bajarildi; navbat = { nom, tur }; console.log(`::notice::${nom}: ${await kut(() => bajarildi > n, 200) ? 'tugadi' : 'TUGAMADI'}`); };
   await qator('yangi ochilgan');
-  await qator('yozishdan keyin', true);
-  const x = await new Promise((r) => { execFile('xcodebuild', ['-project', 'Shajara.xcodeproj', '-scheme', 'Shajara', '-destination', `id=${UDID}`, '-derivedDataPath', 'build', 'test-without-building', '-only-testing:ShajaraSinov/BarmoqSinov'], { maxBuffer: 1e9 }, (e, o) => r((e ? 'XATO ' : 'OK ') + (o.match(/Test Case .*(passed|failed).*|error: .*/g) || []).join(' | ').slice(0, 500))); });
-  console.log(`::notice::barmoq ${x}`);
-  await suhbat('kelgan', true, async () => { och('-sinov-qongiroq', String(id)); });
-  await qator('suhbatdan keyin');
-  await qator('suhbatdan keyin yozib', true);
-  await suhbat('kelgan video', true, async () => { och('-sinov-qongiroq', String(id)); }, true);
-  await qator('videodan keyin');
+  for (const [nom, usul, tur] of [['asl', '0', 0], ['asl kech', '0', 15000], ['usul1', '1', 0], ['usul2', '2', 0], ['asl ikki', '0', 0], ['usul1 ikki', '1', 0]]) {
+    await suhbat(nom.replace(' ', '-'), true, async () => { och('-sinov-qongiroq', String(id), '-sinov-yechim', usul); });
+    await qator(nom, tur);
+  }
 } catch (e) { tek('sinov to‘xtadi', false, String(e.stack).slice(0, 600)); }
 await b.close();
 process.exit(xato ? 1 : 0);

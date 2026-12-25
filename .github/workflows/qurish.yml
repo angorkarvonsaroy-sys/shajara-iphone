@@ -79,7 +79,7 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Shajara.app
           (xcrun simctl spawn "$UDID" log stream --level debug --predicate 'eventMessage CONTAINS "[shajara]"' >/tmp/ilova.log 2>&1 &)
           NODE_PATH=/tmp/qs/node_modules UDID=$UDID node /tmp/qs/qongiroq.mjs || NATIJA=1
-          grep -F "[shajara]" /tmp/ilova.log | sed 's/.*\[shajara\]/ILOVA/' | tail -60
+          grep -F "[shajara]" /tmp/ilova.log | sed -E 's/^([0-9-]+ [0-9:.]+).*\[shajara\]/ILOVA \1/' | tail -120
           cd "$ISH" && for f in *.png; do [ -f "$f" ] && sips -Z 1000 -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null 2>&1; rm -f "$f"; done
           [ -z "${KUCH:-}" ] || NATIJA=1
           exit $NATIJA
