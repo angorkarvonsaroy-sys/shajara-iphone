@@ -7,6 +7,7 @@ struct SuhbatMalumot {
   let harf: String
   let rasm: String?
   let video: Bool
+  let vm: Bool
   let matn: [String: String]
   let ice: [RTCIceServer]
 
@@ -17,6 +18,7 @@ struct SuhbatMalumot {
     harf = j["harf"] as? String ?? ""
     rasm = j["rasm"] as? String
     video = (j["video"] as? Bool) == true
+    vm = (j["vm"] as? Bool) == true
     ice = (j["iceServers"] as? [[String: Any]] ?? []).compactMap { x in
       guard let u = x["urls"] as? [String] else { return nil }
       return RTCIceServer(urlStrings: u, username: x["username"] as? String, credential: x["credential"] as? String)
@@ -143,7 +145,7 @@ final class Suhbat: NSObject {
 
   let kimga: Int64
   let malumot: SuhbatMalumot
-  let chiquvchi: Bool
+  private(set) var chiquvchi: Bool
   private(set) var id: Int64?
   private(set) var bosqich: Bosqich
   private(set) var holatMatni = ""
@@ -152,7 +154,18 @@ final class Suhbat: NSObject {
   private(set) var sabab: String?
   private(set) var ovozsiz = false
 
+  private(set) var video = false
+  private(set) var kameraIstak = false
+  private(set) var kameraYoniq = false
+  private(set) var kameraBand = false
+  private(set) var uzoqKamera = false
+  private(set) var videogaSoraldi = false
+  private(set) var kamera: Kamera?
+  private(set) var uzoqVideo: RTCVideoTrack?
+  var videoMumkin: Bool { malumot.vm }
+
   var ozgardi: (() -> Void)?
+  var videoBoldi: (() -> Void)?
   var ulandiXabar: (() -> Void)?
   var tugadiXabar: ((String, Double) -> Void)?
 
@@ -162,6 +175,11 @@ final class Suhbat: NSObject {
   private var ovozBor = false
   private var pc: RTCPeerConnection?
   private var mikrofon: RTCAudioTrack?
+  private var videoTasdiq = false
+  private var videogaOtdi = false
+  private var videoOvozi = false
+  private var videoJonatgich: RTCRtpSender?
+  private var fonda = false
   private var kutilganIce: [RTCIceCandidate] = []
   private var bekorKerak = false
   private var qabulVaqt: Date?
@@ -181,39 +199,53 @@ final class Suhbat: NSObject {
   private static let zavod: RTCPeerConnectionFactory = {
     RTCInitializeSSL()
     let o = RTCDefaultAudioProcessingModule(config: nil, capturePostProcessingDelegate: KetganOvoz.bitta, renderPreProcessingDelegate: nil)
-    return RTCPeerConnectionFactory(audioDeviceModuleType: .platformDefault, bypassVoiceProcessing: false, encoderFactory: nil, decoderFactory: nil, audioProcessingModule: o)
+    return RTCPeerConnectionFactory(audioDeviceModuleType: .platformDefault, bypassVoiceProcessing: false, encoderFactory: RTCDefaultVideoEncoderFactory(),
+                                    decoderFactory: RTCDefaultVideoDecoderFactory(), audioProcessingModule: o)
   }()
 
-  init(kimga: Int64, id: Int64?, malumot: SuhbatMalumot, xabarchi: Xabarchi?) {
+  init(kimga: Int64, id: Int64?, malumot: SuhbatMalumot, xabarchi: Xabarchi?, video: Bool, kamera: Bool) {
     self.kimga = kimga
     self.id = id
     self.malumot = malumot
     chiquvchi = id == nil
     bosqich = id == nil ? .chaqirilmoqda : .ulanmoqda
     self.xabarchi = xabarchi ?? Xabarchi(xizmat: false) { _ in }
+    self.video = video && malumot.vm
+    kameraIstak = self.video && kamera
     super.init()
+    fonda = UIApplication.shared.applicationState == .background
     holatMatni = m(id == nil ? "chaqirilmoqda" : "ulanmoqda")
     self.xabarchi.keldi = { [weak self] x in self?.xabar(x) }
     self.xabarchi.uzildi = { [weak self] in self?.xabarchiUzildi() }
     self.xabarchi.qaytaUlandi = { [weak self] in
       guard let s = self, s.bosqich != .tugadi else { return }
-      if let i = s.id, s.qabulVaqt != nil { s.xabarchi.yubor(["tur": "qayta", "id": i, "v": 4, "vm": false]) }
+      if let i = s.id, s.qabulVaqt != nil { s.xabarchi.yubor(["tur": "qayta", "id": i, "v": 4, "vm": s.malumot.vm]) }
 
-      if s.chiquvchi, s.qabulVaqt == nil { s.xabarchi.yubor(["tur": "chaqir", "kimga": s.kimga, "v": 4, "video": false, "vm": false, "qayta": true]) }
+      if s.chiquvchi, s.qabulVaqt == nil { s.xabarchi.yubor(s.chaqirXabari(["qayta": true])) }
     }
+    NotificationCenter.default.addObserver(self, selector: #selector(fongaKetdi), name: UIApplication.didEnterBackgroundNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(ekranga), name: UIApplication.didBecomeActiveNotification, object: nil)
   }
 
   func m(_ kalit: String) -> String { malumot.matn[kalit] ?? "" }
 
   func boshla() {
     pcYarat()
-    if let i = id {
-      yubor("olmoqda")
-      xabarchi.yubor(["tur": "qabul", "id": i, "v": 4, "video": false, "vm": false])
-    } else {
+    if id != nil { qabulQil() } else {
       ohangQoy(.ulash)
-      xabarchi.yubor(["tur": "chaqir", "kimga": kimga, "v": 4, "video": false, "vm": false])
+      xabarchi.yubor(chaqirXabari([:]))
     }
+    kameraTekshir()
+  }
+
+  private func chaqirXabari(_ qosh: [String: Any]) -> [String: Any] {
+    let x: [String: Any] = ["tur": "chaqir", "kimga": kimga, "v": 4, "video": video, "vm": malumot.vm, "birga": true]
+    return x.merging(qosh) { _, y in y }
+  }
+
+  private func qabulQil() {
+    yubor("olmoqda")
+    yubor("qabul", ["v": 4, "video": video, "vm": malumot.vm])
   }
 
   func tugat() {
@@ -232,6 +264,161 @@ final class Suhbat: NSObject {
   func ovozTayyor() {
     ovozBor = true
     if let t = kerakliOhang { ohang.chal(t) }
+    videoOvoziga()
+  }
+
+  func kameraBos() {
+    guard bosqich != .tugadi, !kameraBand else { return }
+    if !video { videogaSora(); return }
+    if kameraIstak { kameraOchir() } else {
+      kameraIstak = true
+      kameraTekshir()
+    }
+    ozgardi?()
+  }
+
+  func kameraAlmash() {
+    guard kameraYoniq, !kameraBand, let k = kamera else { return }
+    kameraBand = true
+    k.almash { [weak self] ok in
+      guard let s = self else { return }
+      s.kameraBand = false
+      if s.bosqich == .tugadi || !s.kameraIstak { k.ochir() } else if !ok { s.kameraOchir(); s.izohQoy(s.m("kameraXato")) }
+      s.ozgardi?()
+    }
+  }
+
+  private func kameraTekshir() {
+    guard video, kameraIstak, !kameraYoniq, !kameraBand, !fonda, bosqich != .tugadi else { return }
+    kameraBand = true
+    Kamera.ruxsatSora { [weak self] bor in
+      guard let s = self else { return }
+      guard bor, s.bosqich != .tugadi, s.kameraIstak else { s.kameraYonmadi(bor); return }
+      let k = s.kamera ?? Kamera(Suhbat.zavod)
+      s.kamera = k
+      k.yoq { [weak self] ok in
+        guard let s = self, s.bosqich != .tugadi, s.kameraIstak, ok else { k.ochir(); self?.kameraYonmadi(ok); return }
+        s.kameraBand = false
+        s.kameraYoniq = true
+        if s.izoh == s.m("kameraXato") || s.izoh == s.m("uzoqVideo") { s.izohQoy(nil) }
+        s.jonatgichgaQoy()
+        s.kameraAyt()
+        s.videoOvoziga()
+        s.ozgardi?()
+      }
+    }
+  }
+
+  private func kameraYonmadi(_ ok: Bool) {
+    kameraBand = false
+    guard bosqich != .tugadi else { return }
+    if !ok {
+      kameraIstak = false
+      izohQoy(m("kameraXato"))
+    }
+    ozgardi?()
+  }
+
+  private func kameraOchir() {
+    kameraIstak = false
+    kameraYoniq = false
+    kamera?.ochir()
+    jonatgichgaQoy()
+    kameraAyt()
+  }
+
+  private func kameraAyt() {
+    guard video, qabulVaqt != nil, bosqich != .tugadi else { return }
+    yubor("kamera", ["yoniq": kameraYoniq && !fonda])
+  }
+
+  @objc private func fongaKetdi() {
+    fonda = true
+    kameraAyt()
+  }
+
+  @objc private func ekranga() {
+    fonda = false
+    kameraTekshir()
+    kameraAyt()
+  }
+
+  private func videogaSora() {
+    guard malumot.vm, !videogaSoraldi, bosqich == .gaplashilmoqda else { return }
+    videogaSoraldi = true
+    yubor("videoga")
+    ozgardi?()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+      if let s = self, s.videogaSoraldi { s.videogaSoraldi = false; s.qisqaIzoh("videoHozirmas") }
+    }
+  }
+
+  private func videogaOt() {
+    let meniki = videogaSoraldi
+    videogaSoraldi = false
+    if !video {
+      video = true
+      videoTasdiq = true
+      videogaOtdi = true
+      if chiquvchi { taklif(qayta: false) }
+      videoBoldi?()
+    }
+    if meniki { kameraIstak = true; kameraTekshir() }
+    kameraAyt()
+    ozgardi?()
+  }
+
+  private func videoBekor(_ kalit: String) {
+    video = false
+    kameraIstak = false
+    kameraYoniq = false
+    kamera?.ochir()
+    if videoOvozi { videoOvozi = false; OvozYoli.karnay(false) }
+    izohQoy(m(kalit))
+  }
+
+  private func videoOvoziga() {
+    guard video, !videogaOtdi || kameraYoniq, !videoOvozi, ovozBor, OvozYoli.quloqda else { return }
+    videoOvozi = true
+    OvozYoli.karnay(true)
+    ozgardi?()
+  }
+
+  private func jonatgichgaQoy() {
+    guard let j = videoJonatgich else { return }
+    j.track = kameraYoniq ? kamera?.yol : nil
+    let p = j.parameters
+    for e in p.encodings { e.maxBitrateBps = 500_000 }
+    j.parameters = p
+  }
+
+  private func videoTaklifga(_ p: RTCPeerConnection) {
+    guard video, videoTasdiq, videoJonatgich == nil else { return }
+    let i = RTCRtpTransceiverInit()
+    i.direction = .sendRecv
+    i.streamIds = ["suhbat"]
+    videoJonatgich = p.addTransceiver(of: .video, init: i)?.sender
+    jonatgichgaQoy()
+  }
+
+  private func videoJavobga(_ p: RTCPeerConnection) {
+    guard video, videoJonatgich == nil, let t = p.transceivers.first(where: { $0.mediaType == .video }) else { return }
+    t.setDirection(.sendRecv, error: nil)
+    videoJonatgich = t.sender
+    jonatgichgaQoy()
+  }
+
+  private func uzoqVideoOl(_ p: RTCPeerConnection) {
+    guard uzoqVideo == nil, let y = p.transceivers.first(where: { $0.mediaType == .video })?.receiver.track as? RTCVideoTrack else { return }
+    uzoqVideo = y
+    ozgardi?()
+  }
+
+  private func qisqaIzoh(_ kalit: String) {
+    izohQoy(m(kalit))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+      if let s = self, s.izoh == s.m(kalit) { s.izohQoy(nil) }
+    }
   }
 
   private func ohangQoy(_ t: Ohang.Tur?) {
@@ -266,10 +453,20 @@ final class Suhbat: NSObject {
       return
     }
     guard bosqich != .tugadi else { return }
+    if tur == "kelgan", chiquvchi, id == nil, let i = xid {
+      chiquvchi = false
+      id = i
+      ohangQoy(nil)
+      if (x["video"] as? Bool) != true, video { video = false; kameraIstak = false; kameraYoniq = false; kamera?.ochir() }
+      if (x["video"] as? Bool) == true, malumot.vm { video = true }
+      bosqichQoy(.ulanmoqda, "ulanmoqda")
+      qabulQil()
+      return
+    }
     if tur == "xato" {
       guard qabulVaqt == nil else { return }
       let s = x["sabab"] as? String ?? ""
-      if s != "band" { izohQoy(m(["ruxsat": "ruxsat", "topilmadi": "topilmadi"][s] ?? "xato")) }
+      if s != "band" { izohQoy(m(["ruxsat": "ruxsat", "topilmadi": "topilmadi", "videoRuxsat": "videoRuxsat"][s] ?? "xato")) }
       yakunla(s == "band" ? "band" : "xato", masofadan: true)
       return
     }
@@ -289,6 +486,8 @@ final class Suhbat: NSObject {
       qabulVaqt = Date()
       bosqichQoy(.ulanmoqda, "ulanmoqda")
       izohQoy(nil)
+      videoTasdiq = (x["video"] as? Bool) == true
+      if video, !videoTasdiq { videoBekor("videoEski") }
       ulanishSoati = Timer.scheduledTimer(withTimeInterval: Suhbat.ulanishKutish, repeats: false) { [weak self] _ in
         guard let self = self, self.bosqich == .ulanmoqda else { return }
         self.tashxis("vaqt")
@@ -296,6 +495,7 @@ final class Suhbat: NSObject {
         self.yakunla("ulanmadi", masofadan: true)
       }
       if chiquvchi { taklif(qayta: false) }
+      kameraAyt()
     case "sdp":
       if let s = x["sdp"] as? [String: Any], let t = s["type"] as? String, let matn = s["sdp"] as? String { sdpKeldi(t, matn) }
     case "ice":
@@ -305,11 +505,20 @@ final class Suhbat: NSObject {
     case "qayta":
       xabarchiSoati?.invalidate()
       xabarchiSoati = nil
+      kameraAyt()
       if !ulanganmi { tiklashBoshla(darhol: true) }
     case "qaytdi":
+      kameraAyt()
       if chiquvchi, let p = pc, p.signalingState != .stable { taklif(qayta: true) } else if !ulanganmi { tiklashBoshla(darhol: true) }
     case "mikjim":
       if (x["jim"] as? Bool) == true { izohQoy(m("uzoqJim")) } else if izoh == m("uzoqJim") { izohQoy(nil) }
+    case "kamera":
+      uzoqKamera = (x["yoniq"] as? Bool) == true
+      if uzoqKamera, video, !kameraIstak { qisqaIzoh("uzoqVideo") } else { ozgardi?() }
+    case "videoga":
+      if (x["video"] as? Bool) == true { videogaOt(); return }
+      videogaSoraldi = false
+      qisqaIzoh(["ruxsat": "videoRuxsat", "eski": "videoEski"][x["sabab"] as? String ?? ""] ?? "videoHozirmas")
     case "tirikmi":
       if ulanganmi { yubor("tirik") }
     case "tugadi":
@@ -371,6 +580,7 @@ final class Suhbat: NSObject {
       if let l = p.localDescription { sdpYubor(l) }
       return
     }
+    videoTaklifga(p)
     if qayta { p.restartIce() }
     p.offer(for: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)) { [weak self] s, _ in
       if let s = s { self?.mahalliy(p, s) }
@@ -402,7 +612,13 @@ final class Suhbat: NSObject {
         let k = self.kutilganIce
         self.kutilganIce = []
         for c in k { p.add(c) { _ in } }
-        guard tur == "offer" else { return }
+        if tur == "offer" { self.videoJavobga(p) }
+        self.uzoqVideoOl(p)
+        guard tur == "offer" else {
+          self.jonatgichgaQoy()
+          if self.video, self.videoTasdiq, self.videoJonatgich == nil { self.taklif(qayta: false) }
+          return
+        }
         p.answer(for: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)) { [weak self] j, _ in
           if let j = j { self?.mahalliy(p, j) }
         }
@@ -438,6 +654,9 @@ final class Suhbat: NSObject {
     boshlandi = Date()
     bosqichQoy(.gaplashilmoqda, "gaplashilmoqda")
     ulandiXabar?()
+    jonatgichgaQoy()
+    kameraAyt()
+    videoOvoziga()
     pc?.statistics { [weak self] r in
       let yol = Suhbat.yol(r)
       DispatchQueue.main.async { self?.yubor("ulandi", yol.map { ["yol": $0] } ?? [:]) }
@@ -501,7 +720,7 @@ final class Suhbat: NSObject {
     }
   }
 
-  private struct Olchov { var soniya = 0; var mik = -1.0; var ketdi = -1; var keldi = -1; var kel = -1.0 }
+  private struct Olchov { var soniya = 0; var mik = -1.0; var ketdi = -1; var keldi = -1; var kel = -1.0; var vKeldi = 0; var vKetdi = 0 }
   private var olchov: Olchov?
   private var mikNol = 0
   private var mikXabar = false
@@ -516,6 +735,10 @@ final class Suhbat: NSObject {
       p.statistics { [weak self] r in
         var o = Olchov()
         o.soniya = s
+        for x in r.statistics.values where (x.values["kind"] as? String) == "video" {
+          if x.type == "inbound-rtp" { o.vKeldi = (x.values["framesDecoded"] as? NSNumber)?.intValue ?? 0 }
+          if x.type == "outbound-rtp" { o.vKetdi = (x.values["framesEncoded"] as? NSNumber)?.intValue ?? 0 }
+        }
         for x in r.statistics.values where (x.values["kind"] as? String) == "audio" {
           let e = (x.values["totalAudioEnergy"] as? NSNumber)?.doubleValue
           if x.type == "media-source" { o.mik = e ?? -1 }
@@ -552,9 +775,9 @@ final class Suhbat: NSObject {
     guard let o = olchov else { return }
     let k = KetganOvoz.bitta.kuch
     let e = { (x: Double) -> Int in x < 0 ? -1 : Int(min(2e9, x * 1e9)) }
-    NSLog("[shajara] suhbat: ovoz s=\(o.soniya) mik=\(e(o.mik)) ketdi=\(o.ketdi) keldi=\(o.keldi) kel=\(e(o.kel)) kuch=\(k.kuch) gap=\(k.gap) karnay=\(OvozYoli.karnayda) quloq=\(OvozYoli.quloqda)")
+    NSLog("[shajara] suhbat: ovoz s=\(o.soniya) mik=\(e(o.mik)) ketdi=\(o.ketdi) keldi=\(o.keldi) kel=\(e(o.kel)) kuch=\(k.kuch) gap=\(k.gap) karnay=\(OvozYoli.karnayda) quloq=\(OvozYoli.quloqda) kadr keldi=\(o.vKeldi) ketdi=\(o.vKetdi)")
     tashxis("ovoz", ["s": o.soniya, "mik": e(o.mik), "ket": o.ketdi, "kel": o.keldi, "kelE": e(o.kel), "el": 1, "yol": OvozYoli.quloqda ? 0 : OvozYoli.karnayda ? 1 : 2,
-                     "baland": OvozYoli.karnayda ? 1 : 0, "tuzat": mikXabar ? 3 : 0, "video": 0, "kam": 0, "oxir": oxir ? 1 : 0, "mj": mikJimS, "kj": kelJimS, "yt": 0,
+                     "baland": OvozYoli.karnayda ? 1 : 0, "tuzat": mikXabar ? 3 : 0, "video": video ? 1 : 0, "kam": kameraYoniq ? 1 : 0, "oxir": oxir ? 1 : 0, "mj": mikJimS, "kj": kelJimS, "yt": 0, "vk": o.vKeldi, "vt": o.vKetdi,
                      "il": [3, OvozYoli.quloqda ? 1 : OvozYoli.karnayda ? 2 : 7, ovozsiz ? 1 : 0, Int((OvozYoli.balandlik * 15).rounded()), 15, Int(k.kuch.rounded()), Int(-k.gap.rounded())]])
   }
 
@@ -563,6 +786,10 @@ final class Suhbat: NSObject {
     let gaplashildi = boshlandi != nil
     for x in [ulanishSoati, tiklashSoati, tiklashKech, xabarchiSoati, olchovSoati] { x?.invalidate() }
     ohangQoy(nil)
+    kameraYoniq = false
+    uzoqKamera = false
+    kamera?.ochir()
+    videoJonatgich = nil
     pc?.close()
     pc = nil
     mikrofon = nil

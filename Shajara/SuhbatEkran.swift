@@ -1,5 +1,6 @@
 import AVFoundation
 import UIKit
+import WebRTC
 
 private enum Rang {
   static func ikki(_ kun: Int, _ tun: Int) -> UIColor {
@@ -28,11 +29,21 @@ final class SuhbatEkran: UIViewController {
   private let vaqt = UILabel()
   private let izoh = UILabel()
   private lazy var ovozsizTugma = DumaloqTugma("mic.slash.fill") { [weak self] in if let s = self { s.ovozsiz?(!s.suhbat.ovozsiz) } }
+  private lazy var kameraTugma = DumaloqTugma("video.fill") { [weak self] in self?.suhbat.kameraBos() }
   private lazy var karnayTugma = DumaloqTugma("speaker.wave.2.fill") { [weak self] in OvozYoli.karnay(!OvozYoli.karnayda); self?.yangila() }
   private lazy var tugatTugma = DumaloqTugma("phone.down.fill", rang: Rang.qizil) { [weak self] in self?.tugat?() }
   private lazy var qaytaTugma = DumaloqTugma("phone.fill", rang: Rang.yashil) { [weak self] in self?.yop { self?.qayta?() } }
   private lazy var yopTugma = DumaloqTugma("xmark") { [weak self] in self?.yop() }
   private let kichik = UIButton(type: .system)
+  private let almash = UIButton(type: .system)
+  private let uzoq = RTCMTLVideoView(frame: .zero)
+  private let oz = RTCMTLVideoView(frame: .zero)
+  private var uzoqYol: RTCVideoTrack?
+  private var ozYol: RTCVideoTrack?
+  private let doira = UIView()
+  private var tepaOraliq: NSLayoutConstraint?
+  private var ozKichik: [NSLayoutConstraint] = []
+  private var ozKatta: [NSLayoutConstraint] = []
   private var soat: Timer?
   private var yopilyapti = false
 
@@ -49,7 +60,14 @@ final class SuhbatEkran: UIViewController {
     super.viewDidLoad()
     view.backgroundColor = UIColor(named: "Fon")
 
-    let doira = UIView()
+    for v in [uzoq, oz] {
+      v.videoContentMode = .scaleAspectFill
+      v.clipsToBounds = true
+      v.isHidden = true
+      v.isUserInteractionEnabled = false
+      v.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(v)
+    }
     doira.backgroundColor = Rang.doira
     doira.layer.cornerRadius = 66
     doira.layer.borderWidth = 2
@@ -91,14 +109,17 @@ final class SuhbatEkran: UIViewController {
     tepa.alignment = .center
     tepa.spacing = 12
     tepa.setCustomSpacing(22, after: doira)
-    let tugmalar = UIStackView(arrangedSubviews: [ovozsizTugma, tugatTugma, karnayTugma, yopTugma, qaytaTugma])
+    let tugmalar = UIStackView(arrangedSubviews: [karnayTugma, kameraTugma, ovozsizTugma, tugatTugma, yopTugma, qaytaTugma])
     tugmalar.axis = .horizontal
     tugmalar.distribution = .fillEqually
     tugmalar.alignment = .top
     kichik.setImage(UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)), for: .normal)
     kichik.tintColor = Rang.yashil
     kichik.addTarget(self, action: #selector(yigish), for: .touchUpInside)
-    for v in [tepa, tugmalar, kichik] as [UIView] {
+    almash.setImage(UIImage(systemName: "arrow.triangle.2.circlepath.camera.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)), for: .normal)
+    almash.tintColor = .white
+    almash.addTarget(self, action: #selector(kameraAlmash), for: .touchUpInside)
+    for v in [tepa, tugmalar, kichik, almash] as [UIView] {
       v.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(v)
     }
@@ -107,14 +128,27 @@ final class SuhbatEkran: UIViewController {
       kichik.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
       kichik.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 8),
       kichik.widthAnchor.constraint(equalToConstant: 48), kichik.heightAnchor.constraint(equalToConstant: 48),
-      tepa.topAnchor.constraint(equalTo: g.topAnchor, constant: 84),
-      tepa.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 28),
-      tepa.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -28),
-      tugmalar.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 16),
-      tugmalar.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -16),
+      almash.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
+      almash.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -8),
+      almash.widthAnchor.constraint(equalToConstant: 48), almash.heightAnchor.constraint(equalToConstant: 48),
+      uzoq.topAnchor.constraint(equalTo: view.topAnchor), uzoq.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      uzoq.leadingAnchor.constraint(equalTo: view.leadingAnchor), uzoq.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      tepa.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 60),
+      tepa.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -60),
+      tugmalar.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 10),
+      tugmalar.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -10),
       tugmalar.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -36),
       tepa.bottomAnchor.constraint(lessThanOrEqualTo: tugmalar.topAnchor, constant: -16),
     ])
+    let t = tepa.topAnchor.constraint(equalTo: g.topAnchor, constant: 84)
+    t.isActive = true
+    tepaOraliq = t
+    ozKatta = [oz.topAnchor.constraint(equalTo: view.topAnchor), oz.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+               oz.leadingAnchor.constraint(equalTo: view.leadingAnchor), oz.trailingAnchor.constraint(equalTo: view.trailingAnchor)]
+    ozKichik = [oz.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -14), oz.bottomAnchor.constraint(equalTo: tugmalar.topAnchor, constant: -18),
+                oz.widthAnchor.constraint(equalToConstant: 105), oz.heightAnchor.constraint(equalToConstant: 140)]
+    NSLayoutConstraint.activate(ozKatta)
+    almash.accessibilityLabel = suhbat.m("kameraAlmash")
     ovozsizTugma.yozuv = suhbat.m("ovozsiz")
     karnayTugma.yozuv = suhbat.m("karnay")
     tugatTugma.yozuv = suhbat.m("tugatish")
@@ -131,6 +165,38 @@ final class SuhbatEkran: UIViewController {
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     UIDevice.current.isProximityMonitoringEnabled = false
+    UIApplication.shared.isIdleTimerDisabled = false
+  }
+
+  @objc private func kameraAlmash() { suhbat.kameraAlmash() }
+
+  private func videoKorinish(_ tugadi: Bool) {
+    let s = suhbat
+    if let y = s.uzoqVideo, uzoqYol !== y { uzoqYol = y; y.add(uzoq) }
+    if let y = s.kamera?.yol, ozYol !== y { ozYol = y; y.add(oz) }
+    let ozBor = s.video && s.kameraYoniq && !tugadi
+    let uzoqBor = s.video && s.uzoqKamera && uzoqYol != nil && s.boshlandi != nil && !tugadi
+    let tasvir = ozBor || uzoqBor
+    uzoq.isHidden = !uzoqBor
+    oz.isHidden = !ozBor
+    oz.transform = s.kamera?.old == false ? .identity : CGAffineTransform(scaleX: -1, y: 1)
+    oz.layer.cornerRadius = uzoqBor ? 14 : 0
+    if uzoqBor { NSLayoutConstraint.deactivate(ozKatta); NSLayoutConstraint.activate(ozKichik) } else {
+      NSLayoutConstraint.deactivate(ozKichik); NSLayoutConstraint.activate(ozKatta)
+    }
+    almash.isHidden = !ozBor
+    almash.isEnabled = !s.kameraBand
+    doira.isHidden = tasvir
+    tepaOraliq?.constant = tasvir ? 10 : 84
+    view.backgroundColor = tasvir ? .black : UIColor(named: "Fon")
+    kichik.tintColor = tasvir ? .white : Rang.yashil
+    nom.textColor = tasvir ? .white : Rang.yashil
+    holat.textColor = tasvir ? .white : Rang.yashil
+    vaqt.textColor = tasvir ? .white : Rang.matn
+    izoh.textColor = tasvir ? .white : Rang.xira
+    for v in [nom, holat, vaqt, izoh, kichik, almash] as [UIView] { soya(v, tasvir) }
+    for t in [karnayTugma, kameraTugma, ovozsizTugma, tugatTugma] { t.tasvirda = tasvir }
+    UIApplication.shared.isIdleTimerDisabled = tasvir && view.window != nil
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -162,6 +228,11 @@ final class SuhbatEkran: UIViewController {
     if vaqt.text == nil { vaqtYoz() }
     ovozsizTugma.isHidden = tugadi
     karnayTugma.isHidden = tugadi
+    kameraTugma.isHidden = tugadi || !(suhbat.video || (suhbat.videoMumkin && suhbat.boshlandi != nil))
+    kameraTugma.isEnabled = !suhbat.kameraBand && !suhbat.videogaSoraldi
+    kameraTugma.yozuv = suhbat.m(!suhbat.video ? "videoYoq" : suhbat.kameraIstak ? "kameraOchir" : "kameraYoq")
+    kameraTugma.bosiq = suhbat.video && suhbat.kameraIstak
+    videoKorinish(tugadi)
     tugatTugma.isHidden = tugadi
     kichik.isHidden = tugadi
     qaytaTugma.isHidden = !tugadi
@@ -188,6 +259,13 @@ final class SuhbatEkran: UIViewController {
   }
 }
 
+private func soya(_ v: UIView, _ bor: Bool) {
+  v.layer.shadowColor = UIColor.black.cgColor
+  v.layer.shadowRadius = 3
+  v.layer.shadowOffset = .zero
+  v.layer.shadowOpacity = bor ? 0.7 : 0
+}
+
 private final class DumaloqTugma: UIControl {
   private let doira = UIView()
   private let belgi = UIImageView()
@@ -196,6 +274,8 @@ private final class DumaloqTugma: UIControl {
   private let ish: () -> Void
   var yozuv: String? { didSet { matn.text = yozuv; accessibilityLabel = yozuv } }
   var bosiq = false { didSet { boya() } }
+  var tasvirda = false { didSet { matn.textColor = tasvirda ? .white : Rang.matn; soya(matn, tasvirda) } }
+  override var isEnabled: Bool { didSet { alpha = isEnabled ? 1 : 0.6 } }
 
   init(_ nom: String, rang: UIColor? = nil, _ ish: @escaping () -> Void) {
     self.rang = rang

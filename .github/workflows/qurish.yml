@@ -82,7 +82,8 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE=1 brew install -q --cask blackhole-2ch >/tmp/bh.log 2>&1 && sudo killall coreaudiod; sleep 3
           # Mikrofon jim turmasin (past ovoz — ilova uni ko'tarishi kerak): ovoz shu soxta qurilmaga chalinadi, simulyator uni mikrofon deb eshitadi
           HOMEBREW_NO_AUTO_UPDATE=1 brew install -q switchaudio-osx >/dev/null 2>&1; for t in input output system; do SwitchAudioSource -t $t -s "BlackHole 2ch"; done
-          (while :; do afplay -v 0.1 /System/Library/Sounds/Submarine.aiff; done >/dev/null 2>&1 &)
+          say -o /tmp/gap.aiff "Hello, how are you doing today? I am calling to ask about the family. We are all fine here, thank you very much." || cp /System/Library/Sounds/Submarine.aiff /tmp/gap.aiff
+          (while :; do afplay -v 0.4 /tmp/gap.aiff; done >/dev/null 2>&1 &)
           mkdir -p /tmp/qs && cp Sinov/qongiroq.mjs /tmp/qs/ && (cd /tmp/qs && npm init -y >/dev/null && npm i --no-audit --no-fund ws@8 playwright-core@1 >/tmp/npm.log 2>&1)
           xcrun simctl boot "$UDID" 2>/dev/null; xcrun simctl bootstatus "$UDID" -b >/dev/null
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Shajara.app

@@ -13,6 +13,7 @@ final class Qongiroq: NSObject {
     var kimdan: Int64?
     var nom = "Shajara"
     var video = false
+    var kamera = true
     var javobBerildi = false
     var topshirildi = false
     var sahifada = false
@@ -121,7 +122,7 @@ final class Qongiroq: NSObject {
     u.hasVideo = h.video
     provayder.reportCall(with: h.uuid, updated: u)
     NSLog("[shajara] qo'ng'iroq: kimligi aniqlandi")
-    if h.video { davom(h) } else { malumotOl(h, 1) }
+    malumotOl(h, 1)
   }
 
   private func malumotOl(_ h: Holat, _ urinish: Int) {
@@ -159,13 +160,13 @@ final class Qongiroq: NSObject {
     NSLog("[shajara] qo'ng'iroq oynasi yopildi: \(sabab.rawValue)")
   }
 
-  private func davom(_ h: Holat) {
+  private func davom(_ h: Holat, faollashdi: Bool = false) {
     guard faol === h, h.javobBerildi, h.suhbat == nil, !h.topshirildi, let kimdan = h.kimdan else { return }
-    if !h.video, !h.sahifada, OvozYoli.ruxsat {
+    if !h.sahifada, OvozYoli.ruxsat {
       if let m = h.malumot { suhbatBoshla(h, m, kimdan) }
       return
     }
-    guard UIApplication.shared.applicationState == .active else {
+    guard faollashdi || UIApplication.shared.applicationState == .active else {
       let u = CXCallUpdate()
       u.localizedCallerName = "\(h.nom) · \(Matn.shajaraniOching)"
       provayder.reportCall(with: h.uuid, updated: u)
@@ -185,20 +186,29 @@ final class Qongiroq: NSObject {
 
   func ilovaFaol() {
     guard let h = faol else { return }
-    if h.suhbat != nil { ekranOch() } else { davom(h) }
+    if h.suhbat != nil { ekranOch(faollashdi: true) } else { davom(h, faollashdi: true) }
   }
 
   private func suhbatBoshla(_ h: Holat, _ m: SuhbatMalumot, _ kimga: Int64) {
-    let s = Suhbat(kimga: kimga, id: h.chiquvchi && h.id == 0 ? nil : h.id, malumot: m, xabarchi: h.xabarchi)
+    let s = Suhbat(kimga: kimga, id: h.chiquvchi && h.id == 0 ? nil : h.id, malumot: m, xabarchi: h.xabarchi, video: h.video, kamera: h.kamera)
     h.suhbat = s
     let e = SuhbatEkran(s)
     ekran = e
     e.tugat = { [weak self] in self?.tugatIstak() }
     e.ovozsiz = { [weak self] x in self?.ovozsizIstak(x) }
-    e.qayta = { if let u = URL(string: "\(Sayt.asos)/qongiroq/\(kimga)") { Asosiy.och(u) } }
+    e.qayta = { if let u = URL(string: "\(Sayt.asos)/qongiroq/\(kimga)\(h.video ? "?video=1" : "")") { Asosiy.och(u) } }
+    s.videoBoldi = { [weak self] in
+      guard !h.tizimsiz else { return }
+      let u = CXCallUpdate()
+      u.hasVideo = true
+      self?.provayder.reportCall(with: h.uuid, updated: u)
+    }
     s.ozgardi = { [weak e] in e?.yangila() }
     s.ulandiXabar = { [weak self] in
       if h.chiquvchi, !h.tizimsiz { self?.provayder.reportOutgoingCall(with: h.uuid, connectedAt: Date()) }
+      #if DEBUG
+      if let v = Asosiy.sinovArgument("-sinov-video").flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + v) { [weak s] in s?.kameraBos() } }
+      #endif
     }
     s.tugadiXabar = { [weak self] sabab, kutish in
       DispatchQueue.main.asyncAfter(deadline: .now() + kutish) { self?.suhbatTugadi(h, sabab) }
@@ -218,8 +228,8 @@ final class Qongiroq: NSObject {
     h.suhbat?.ovozTayyor()
   }
 
-  private func ekranOch() {
-    if let e = ekran, UIApplication.shared.applicationState == .active { Asosiy.nusxa?.ekranKorsat(e) }
+  private func ekranOch(faollashdi: Bool = false) {
+    if let e = ekran, faollashdi || UIApplication.shared.applicationState == .active { Asosiy.nusxa?.ekranKorsat(e) }
   }
 
   private func suhbatTugadi(_ h: Holat, _ sabab: String) {
@@ -250,12 +260,14 @@ final class Qongiroq: NSObject {
     guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false), let r = c.path.range(of: "^/qongiroq/[0-9]+$", options: .regularExpression),
           r == c.path.startIndex..<c.path.endIndex, let kimga = Int64(c.path.dropFirst(10)) else { return false }
     let q = Dictionary((c.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
-    if q["video"] != nil || q["kutish"] != nil || q["kamera"] != nil { return false }
+    if q["kutish"] != nil { return false }
+    let video = q["video"] != nil
     if faol?.suhbat != nil { ekranOch(); return true }
     if soralmoqda { return true }
     let qabul = Int64(q["qabul"] ?? "")
     if let h = faol {
-      guard h.id == qabul else { return false }
+      guard h.id == qabul || (qabul == nil && h.kimdan == kimga) else { return false }
+      if h.id == qabul { h.kamera = q["kamera"] != nil }
       boshqaruv.request(CXTransaction(action: CXAnswerCallAction(call: h.uuid))) { x in if x != nil { DispatchQueue.main.async { _ = self.javob(h.uuid) } } }
       return true
     }
@@ -263,9 +275,9 @@ final class Qongiroq: NSObject {
     Server.ol("/qongiroq/nativ/\(kimga)" + (qabul.map { "?qabul=\($0)" } ?? "")) { [weak self] n in
       guard let self = self else { return }
       self.soralmoqda = false
-      guard case .javob(let j) = n, let m = SuhbatMalumot(j), !m.video else { self.sahifada(url); return }
+      guard case .javob(let j) = n, let m = SuhbatMalumot(j), m.vm || !video else { self.sahifada(url); return }
       OvozYoli.ruxsatSora { bor in
-        if bor, self.faol == nil { self.ichkaridan(kimga, qabul, m) } else if !bor { Asosiy.nusxa?.mikrofonYoq(m.matn) }
+        if bor, self.faol == nil { self.ichkaridan(kimga, qabul, m, video: video || m.video, kamera: video || q["kamera"] != nil) } else if !bor { Asosiy.nusxa?.mikrofonYoq(m.matn) }
       }
     }
     return true
@@ -276,14 +288,17 @@ final class Qongiroq: NSObject {
     Asosiy.och(url)
   }
 
-  private func ichkaridan(_ kimga: Int64, _ qabul: Int64?, _ m: SuhbatMalumot) {
+  private func ichkaridan(_ kimga: Int64, _ qabul: Int64?, _ m: SuhbatMalumot, video: Bool, kamera: Bool) {
     let h = Holat(qabul ?? 0, chiquvchi: true)
+    h.video = video
+    h.kamera = kamera
     h.kimdan = kimga
     h.nom = m.nom
     h.javobBerildi = true
     faol = h
     #if !targetEnvironment(simulator)
     let a = CXStartCallAction(call: h.uuid, handle: CXHandle(type: .generic, value: m.nom))
+    a.isVideo = video
     boshqaruv.request(CXTransaction(action: a)) { [weak self] x in
       guard let x = x else { return }
       DispatchQueue.main.async {
@@ -348,7 +363,7 @@ extension Qongiroq: CXProviderDelegate {
     provider.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
     let u = CXCallUpdate()
     u.localizedCallerName = faol?.nom
-    u.hasVideo = false
+    u.hasVideo = faol?.video == true
     u.supportsHolding = false
     u.supportsGrouping = false
     u.supportsUngrouping = false
@@ -357,7 +372,7 @@ extension Qongiroq: CXProviderDelegate {
   }
 
   func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
-    if faol?.video != true { OvozYoli.sozla() }
+    OvozYoli.sozla()
     action.fulfill()
     _ = javob(action.callUUID)
   }

@@ -1,0 +1,114 @@
+import AVFoundation
+import QuartzCore
+import WebRTC
+
+final class Kamera {
+  let yol: RTCVideoTrack
+  private(set) var old = true
+  private let manba: RTCVideoSource
+  private let oluvchi: RTCVideoCapturer
+  private static let kadr = 24
+
+  init(_ zavod: RTCPeerConnectionFactory) {
+    manba = zavod.videoSource()
+    yol = zavod.videoTrack(with: manba, trackId: "kamera")
+    #if targetEnvironment(simulator)
+    oluvchi = SoxtaKamera(delegate: manba)
+    #else
+    oluvchi = RTCCameraVideoCapturer(delegate: manba)
+    #endif
+  }
+
+  static func ruxsatSora(_ keyin: @escaping (Bool) -> Void) {
+    #if targetEnvironment(simulator)
+    keyin(true)
+    #else
+    AVCaptureDevice.requestAccess(for: .video) { bor in DispatchQueue.main.async { keyin(bor) } }
+    #endif
+  }
+
+  func yoq(_ keyin: @escaping (Bool) -> Void) {
+    #if targetEnvironment(simulator)
+    (oluvchi as? SoxtaKamera)?.yoq(old: old)
+    keyin(true)
+    #else
+    guard let k = oluvchi as? RTCCameraVideoCapturer, let q = qurilma(), let f = shakl(q) else { keyin(false); return }
+    let eng = f.videoSupportedFrameRateRanges.map { $0.maxFrameRate }.max() ?? 30
+    k.startCapture(with: q, format: f, fps: min(Kamera.kadr, Int(eng))) { xato in
+      if let x = xato { NSLog("[shajara] kamera ochilmadi: \(x)") }
+      DispatchQueue.main.async { keyin(xato == nil) }
+    }
+    #endif
+  }
+
+  func ochir() {
+    #if targetEnvironment(simulator)
+    (oluvchi as? SoxtaKamera)?.ochir()
+    #else
+    (oluvchi as? RTCCameraVideoCapturer)?.stopCapture()
+    #endif
+  }
+
+  func almash(_ keyin: @escaping (Bool) -> Void) {
+    old.toggle()
+    yoq { [weak self] ok in
+      guard let s = self, !ok else { keyin(ok); return }
+      s.old.toggle()
+      s.yoq(keyin)
+    }
+  }
+
+  private func qurilma() -> AVCaptureDevice? {
+    let hammasi = RTCCameraVideoCapturer.captureDevices()
+    return hammasi.first { $0.position == (old ? .front : .back) } ?? hammasi.first
+  }
+
+  private func shakl(_ q: AVCaptureDevice) -> AVCaptureDevice.Format? {
+    RTCCameraVideoCapturer.supportedFormats(for: q).min { a, b in farq(a) < farq(b) }
+  }
+
+  private func farq(_ f: AVCaptureDevice.Format) -> Int32 {
+    let o = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+    return abs(o.width - 640) + abs(o.height - 480)
+  }
+}
+
+#if targetEnvironment(simulator)
+
+final class SoxtaKamera: RTCVideoCapturer {
+  private var soat: Timer?
+  private var n = 0
+  private var old = true
+
+  func yoq(old o: Bool) {
+    old = o
+    soat?.invalidate()
+    soat = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.chiz() }
+  }
+
+  func ochir() {
+    soat?.invalidate()
+    soat = nil
+  }
+
+  private func chiz() {
+    n += 1
+    var b: CVPixelBuffer?
+    let xossa = [kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]] as CFDictionary
+    guard CVPixelBufferCreate(nil, 480, 640, kCVPixelFormatType_32BGRA, xossa, &b) == kCVReturnSuccess, let p = b else { return }
+    CVPixelBufferLockBaseAddress(p, [])
+    if let a = CVPixelBufferGetBaseAddress(p) {
+      let qator = CVPixelBufferGetBytesPerRow(p)
+      for y in 0..<640 {
+        let r = UInt32((y + n * 8) % 640) * 255 / 640
+        let rang: UInt32 = old ? (0xFF00_4060 | (r << 8)) : (0xFF60_0040 | (r << 8))
+        let s = (a + y * qator).assumingMemoryBound(to: UInt32.self)
+        for x in 0..<480 { s[x] = rang }
+      }
+    }
+    CVPixelBufferUnlockBaseAddress(p, [])
+    let k = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: p), rotation: ._0, timeStampNs: Int64(CACurrentMediaTime() * 1_000_000_000))
+    delegate?.capturer(self, didCapture: k)
+  }
+}
+#endif
