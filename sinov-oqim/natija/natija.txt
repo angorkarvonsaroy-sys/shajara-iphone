@@ -1,0 +1,8 @@
+["Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148","MMS true","MS false","shOqim true"]
+{"nom":"hammasi birdan","tugadi":true,"vaqt":8.0232421875,"uzun":8.0232421875,"birinchiKadr":1124,"kadr":236,"tosildi":0,"sakradi":0,"yiqildi":0,"xato":"","bufer":[0,8.0232421875,1],"rs":4,"voq":["yur 498@0.00"]}
+RASM
+{"nom":"30% keyin qolgani","tugadi":true,"vaqt":8.0232421875,"uzun":8.0232421875,"birinchiKadr":154,"kadr":238,"tosildi":2,"sakradi":0,"yiqildi":0,"xato":"","bufer":[0,8.0232421875,1],"rs":4,"voq":["yur 126@0.00","tosiq 2090@1.91","yur 5057@1.91","tosiq 7590@4.46","yur 9035@4.46"]}
+{"nom":"kech keladi","tugadi":true,"vaqt":8.0232421875,"uzun":8.0232421875,"birinchiKadr":3241,"kadr":240,"tosildi":0,"sakradi":0,"yiqildi":0,"xato":"","bufer":[0,8.0232421875,1],"rs":2,"voq":["yur 3159@0.00"]}
+{"nom":"2x","tugadi":true,"vaqt":8.0232421875,"uzun":8.0232421875,"birinchiKadr":128,"kadr":218,"tosildi":0,"sakradi":0,"yiqildi":0,"xato":"","bufer":[0,8.0232421875,1],"rs":4,"voq":["yur 92@0.00"]}
+{"nom":"nusxaga otdi","vaqt":1.4079750009999918,"paused":false}
+TUGADI
