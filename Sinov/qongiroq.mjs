@@ -89,6 +89,7 @@ const suhbat = async (nom, chaqiruvchi, boshla, video = false) => {
   const ulandi = await kut(async () => (await p.evaluate(() => window.olcha())).ulanish === 'connected', 60);
   tek(`${nom}: ulandi`, ulandi, kelgan.join(' '));
   if (!ulandi) { rasm(`${nom}-ulanmadi`); return; }
+  const boshi = Date.now();
   await tinch(2000);
   const a = await p.evaluate(() => window.olcha());
   await tinch(11000);
@@ -103,6 +104,13 @@ const suhbat = async (nom, chaqiruvchi, boshla, video = false) => {
     const bor = await kut(async () => (await p.evaluate(() => window.olcha())).kadr > 20 && (olchov.at(-1)?.vk || 0) > 20, 45);
     tek(`${nom}: video ikki tomonga`, bor && kamera === true, { ...(await p.evaluate(() => window.olcha())), kamera, ilova: olchov.at(-1) });
     rasm(`${nom}-video`);
+    if (nom === 'ketgan') { // 40-soniyadan ilova kamerani 7 soniya davomida qayta-qayta almashtiradi (old ↔ orqa, o'chiq, yoniq)
+      await tinch(Math.max(0, boshi + 52000 - Date.now()));
+      const x = (await p.evaluate(() => window.olcha())).kadr; await tinch(3000);
+      const y = (await p.evaluate(() => window.olcha())).kadr;
+      tek(`${nom}: kamera qayta-qayta almashsa ham ilova yopilmaydi, video ketaveradi`, y - x > 8 && kamera === true, { x, y, kamera });
+      rasm(`${nom}-almash`);
+    }
     await tinch(1500);
     const x = await p.evaluate(() => window.olcha()); await tinch(2000);
     tek(`${nom}: videoda ovoz uzilmaydi`, (await p.evaluate(() => window.olcha())).keldi - x.keldi > 60, x);
@@ -119,7 +127,7 @@ try {
   await suhbat('kelgan', true, async () => { och('-sinov-qongiroq', String(id)); });
   tek('kelgan: uyg‘ondim va olmoqda', uygondi > 0 && kelgan.includes('olmoqda'), { uygondi });
   await suhbat('ketgan', false, async () => {
-    och('-ochish', `${S}/qongiroq/2`, '-sinov-video', '14');
+    och('-ochish', `${S}/qongiroq/2`, '-sinov-video', '14', '-sinov-almash', '40');
     await kut(() => kelgan.includes('chaqir'), 40);
     await tinch(3000); rasm('ketgan-jiringlamoqda');
     ber(chrome, { tur: 'qabul', id }); ber(ilova, { tur: 'qabul', id });

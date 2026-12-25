@@ -41,30 +41,40 @@ final class Kamera {
     #endif
   }
 
-  func ochir() {
+  func ochir(_ keyin: (() -> Void)? = nil) {
     #if targetEnvironment(simulator)
     (oluvchi as? SoxtaKamera)?.ochir()
+    keyin?()
     #else
-    (oluvchi as? RTCCameraVideoCapturer)?.stopCapture()
+    guard let k = oluvchi as? RTCCameraVideoCapturer else { keyin?(); return }
+    k.stopCapture { DispatchQueue.main.async { keyin?() } }
     #endif
   }
 
   func almash(_ keyin: @escaping (Bool) -> Void) {
-    old.toggle()
-    yoq { [weak self] ok in
-      guard let s = self, !ok else { keyin(ok); return }
+    ochir { [weak self] in
+      guard let s = self else { return }
       s.old.toggle()
-      s.yoq(keyin)
+      s.yoq { ok in
+        guard !ok else { keyin(true); return }
+        s.ochir {
+          s.old.toggle()
+          s.yoq(keyin)
+        }
+      }
     }
   }
 
   private func qurilma() -> AVCaptureDevice? {
     let hammasi = RTCCameraVideoCapturer.captureDevices()
-    return hammasi.first { $0.position == (old ? .front : .back) } ?? hammasi.first
+    let shu = hammasi.filter { $0.position == (old ? .front : .back) }
+    return (old ? nil : shu.first { $0.deviceType == .builtInWideAngleCamera }) ?? shu.first ?? hammasi.first
   }
 
   private func shakl(_ q: AVCaptureDevice) -> AVCaptureDevice.Format? {
-    RTCCameraVideoCapturer.supportedFormats(for: q).min { a, b in farq(a) < farq(b) }
+    let hammasi = RTCCameraVideoCapturer.supportedFormats(for: q)
+    let mos = hammasi.filter { $0.isMultiCamSupported }
+    return (mos.isEmpty ? hammasi : mos).min { a, b in farq(a) < farq(b) }
   }
 
   private func farq(_ f: AVCaptureDevice.Format) -> Int32 {
@@ -81,8 +91,8 @@ final class SoxtaKamera: RTCVideoCapturer {
   private var old = true
 
   func yoq(old o: Bool) {
+    precondition(soat == nil, "kamera to'xtatilmay boshqasi ochildi")
     old = o
-    soat?.invalidate()
     soat = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.chiz() }
   }
 

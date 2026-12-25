@@ -208,6 +208,14 @@ final class Qongiroq: NSObject {
       if h.chiquvchi, !h.tizimsiz { self?.provayder.reportOutgoingCall(with: h.uuid, connectedAt: Date()) }
       #if DEBUG
       if let v = Asosiy.sinovArgument("-sinov-video").flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + v) { [weak s] in s?.kameraBos() } }
+      if let v = Asosiy.sinovArgument("-sinov-almash").flatMap(Double.init) {
+        for (n, ish) in ["a", "a", "a", "k", "k", "a", "aa", "k", "k", "a", "a"].enumerated() {
+          DispatchQueue.main.asyncAfter(deadline: .now() + v + Double(n) * 0.7) { [weak s] in
+            for x in ish { if x == "a" { s?.kameraAlmash() } else { s?.kameraBos() } }
+            NSLog("[shajara] almash \(n + 1) \(ish): yoniq \(s?.kameraYoniq == true), old \(s?.kamera?.old == true)")
+          }
+        }
+      }
       #endif
     }
     s.tugadiXabar = { [weak self] sabab, kutish in
