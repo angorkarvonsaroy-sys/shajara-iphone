@@ -92,6 +92,7 @@ const suhbat = async (nom, chaqiruvchi, boshla) => {
   tek(`${nom}: ilovadan ovoz keladi`, o.keldi - a.keldi > 300, o);
   const i = olchov.at(-1) || {};
   console.log(`::notice::${nom}: mikrofon ${i.mik > 0 ? 'ISHLAYAPTI' : 'jim'} ${i.mik}`);
+  tek(`${nom}: past ovoz ko'tariladi`, i.il?.[5] > 4 && i.il[6] < 60, i.il || null);
   tek(`${nom}: ilovaga ovoz boradi va eshitiladi`, i.kel > 200 && i.kelE > 0, i);
   await p.evaluate(() => window.y ? 0 : 0);
   ber(ilova, { tur: 'tugadi', id, sabab: 'tugatildi', narigi: true });

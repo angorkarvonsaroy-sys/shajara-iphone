@@ -75,11 +75,24 @@ enum OvozYoli {
   private static var chiqish: AVAudioSession.Port? { AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType }
   static var karnayda: Bool { chiqish == .builtInSpeaker }
   static var quloqda: Bool { chiqish == .builtInReceiver }
+  static var balandlik: Float { AVAudioSession.sharedInstance().outputVolume }
 
   static var ruxsat: Bool { AVAudioSession.sharedInstance().recordPermission == .granted }
   static func ruxsatSora(_ keyin: @escaping (Bool) -> Void) {
     AVAudioSession.sharedInstance().requestRecordPermission { bor in DispatchQueue.main.async { keyin(bor) } }
   }
+}
+
+final class KetganOvoz: NSObject, RTCAudioCustomProcessingDelegate {
+  static let bitta = KetganOvoz()
+  let kuch = OvozKuch()
+
+  func audioProcessingInitialize(sampleRate: Int, channels: Int) {}
+  func audioProcessingProcess(audioBuffer: RTCAudioBuffer) {
+    guard audioBuffer.channels > 0 else { return }
+    kuch.ishla(audioBuffer.rawBuffer(forChannel: 0), audioBuffer.frames)
+  }
+  func audioProcessingRelease() {}
 }
 
 final class Ohang {
@@ -167,7 +180,8 @@ final class Suhbat: NSObject {
   private static let ulanishKutish: TimeInterval = 20
   private static let zavod: RTCPeerConnectionFactory = {
     RTCInitializeSSL()
-    return RTCPeerConnectionFactory()
+    let o = RTCDefaultAudioProcessingModule(config: nil, capturePostProcessingDelegate: KetganOvoz.bitta, renderPreProcessingDelegate: nil)
+    return RTCPeerConnectionFactory(audioDeviceModuleType: .platformDefault, bypassVoiceProcessing: false, encoderFactory: nil, decoderFactory: nil, audioProcessingModule: o)
   }()
 
   init(kimga: Int64, id: Int64?, malumot: SuhbatMalumot, xabarchi: Xabarchi?) {
@@ -333,6 +347,7 @@ final class Suhbat: NSObject {
 
   private func pcYarat() {
     guard pc == nil else { return }
+    KetganOvoz.bitta.kuch.yangidan = true
     let c = RTCConfiguration()
     c.iceServers = malumot.ice
     c.sdpSemantics = .unifiedPlan
@@ -535,10 +550,12 @@ final class Suhbat: NSObject {
 
   private func olchovYubor(oxir: Bool) {
     guard let o = olchov else { return }
+    let k = KetganOvoz.bitta.kuch
     let e = { (x: Double) -> Int in x < 0 ? -1 : Int(min(2e9, x * 1e9)) }
-    NSLog("[shajara] suhbat: ovoz s=\(o.soniya) mik=\(e(o.mik)) ketdi=\(o.ketdi) keldi=\(o.keldi) kel=\(e(o.kel)) karnay=\(OvozYoli.karnayda) quloq=\(OvozYoli.quloqda)")
+    NSLog("[shajara] suhbat: ovoz s=\(o.soniya) mik=\(e(o.mik)) ketdi=\(o.ketdi) keldi=\(o.keldi) kel=\(e(o.kel)) kuch=\(k.kuch) gap=\(k.gap) karnay=\(OvozYoli.karnayda) quloq=\(OvozYoli.quloqda)")
     tashxis("ovoz", ["s": o.soniya, "mik": e(o.mik), "ket": o.ketdi, "kel": o.keldi, "kelE": e(o.kel), "el": 1, "yol": OvozYoli.quloqda ? 0 : OvozYoli.karnayda ? 1 : 2,
-                     "baland": OvozYoli.karnayda ? 1 : 0, "tuzat": mikXabar ? 3 : 0, "video": 0, "kam": 0, "oxir": oxir ? 1 : 0, "mj": mikJimS, "kj": kelJimS, "yt": 0])
+                     "baland": OvozYoli.karnayda ? 1 : 0, "tuzat": mikXabar ? 3 : 0, "video": 0, "kam": 0, "oxir": oxir ? 1 : 0, "mj": mikJimS, "kj": kelJimS, "yt": 0,
+                     "il": [3, OvozYoli.quloqda ? 1 : OvozYoli.karnayda ? 2 : 7, ovozsiz ? 1 : 0, Int((OvozYoli.balandlik * 15).rounded()), 15, Int(k.kuch.rounded()), Int(-k.gap.rounded())]])
   }
 
   private func yakunla(_ s: String, masofadan: Bool) {

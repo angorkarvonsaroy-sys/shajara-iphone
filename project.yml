@@ -12,8 +12,8 @@ settings:
     DEVELOPMENT_TEAM: ""
 packages:
   WebRTC:
-    url: https://github.com/stasel/WebRTC.git
-    exactVersion: 159.0.0
+    url: https://github.com/webrtc-sdk/Specs.git
+    exactVersion: 150.7871.10
 targets:
   Shajara:
     type: application
