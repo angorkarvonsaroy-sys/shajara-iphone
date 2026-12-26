@@ -81,9 +81,10 @@ const tek = (nom, ok, x) => { if (!ok) xato += 1; console.log(`::${ok ? 'notice'
 const kut = async (f, s) => { for (let i = 0; i < s * 4; i += 1) { if (await f()) return true; await tinch(250); } return false; };
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
 const p = await (await b.newContext()).newPage();
+const narigi = async (n = 3) => { try { await p.goto(`${S}/narigi`, { timeout: 60_000 }); } catch (e) { if (n < 2) throw e; await narigi(n - 1); } };
 const suhbat = async (nom, chaqiruvchi, boshla, video = false) => {
   videoli = video; kamera = null; kelgan = []; olchov = []; ilova = null;
-  await p.goto(`${S}/narigi`);
+  await narigi();
   if (chaqiruvchi) id += 1;
   await p.evaluate((c) => window.boshla(c), chaqiruvchi);
   await boshla();
@@ -136,7 +137,7 @@ try {
   });
   await suhbat('kelgan video', true, async () => { och('-sinov-qongiroq', String(id)); }, true);
   videoli = true; kelgan = []; id += 1;
-  await p.goto(`${S}/narigi`); await p.evaluate(() => window.boshla(true));
+  await narigi(); await p.evaluate(() => window.boshla(true));
   let chiq = ''; let kod = null; const oq = [];
   const x = spawn('xcodebuild', ['test-without-building', '-project', 'Shajara.xcodeproj', '-scheme', 'Shajara', '-destination', `id=${UDID}`, '-derivedDataPath', 'build', '-only-testing:ShajaraSinov/ZoomSinov'],
     { env: { ...process.env, TEST_RUNNER_ZOOM: String(id), TEST_RUNNER_ISH: ISH } });
