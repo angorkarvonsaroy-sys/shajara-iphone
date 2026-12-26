@@ -14,6 +14,8 @@ private enum Rang {
   static let qizil = ikki(0xB23A2F, 0xC4473B)
   static let matn = ikki(0x2B2B26, 0xECE8DC)
   static let xira = ikki(0x6B675C, 0xA9A799)
+  static let oltin = ikki(0xE9C86E, 0xE9C86E)
+  static let toqYashil = ikki(0x163A2E, 0x163A2E)
 }
 
 final class SuhbatEkran: UIViewController {
@@ -36,6 +38,8 @@ final class SuhbatEkran: UIViewController {
   private lazy var yopTugma = DumaloqTugma("xmark") { [weak self] in self?.yop() }
   private let kichik = UIButton(type: .system)
   private let almash = UIButton(type: .system)
+  private let zoomTugma = UIButton(type: .custom)
+  private var chimchiBosh: CGFloat = 1
   private let uzoq = RTCMTLVideoView(frame: .zero)
   private let oz = RTCMTLVideoView(frame: .zero)
   private var uzoqYol: RTCVideoTrack?
@@ -119,7 +123,14 @@ final class SuhbatEkran: UIViewController {
     almash.setImage(UIImage(systemName: "arrow.triangle.2.circlepath.camera.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)), for: .normal)
     almash.tintColor = .white
     almash.addTarget(self, action: #selector(kameraAlmash), for: .touchUpInside)
-    for v in [tepa, tugmalar, kichik, almash] as [UIView] {
+
+    zoomTugma.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 15, weight: .bold)
+    zoomTugma.layer.cornerRadius = 22
+    zoomTugma.layer.borderWidth = 1
+    zoomTugma.layer.borderColor = Rang.oltin.cgColor
+    zoomTugma.addTarget(self, action: #selector(zoomBosildi), for: .touchUpInside)
+    view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(chimchi)))
+    for v in [tepa, tugmalar, kichik, almash, zoomTugma] as [UIView] {
       v.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(v)
     }
@@ -131,6 +142,9 @@ final class SuhbatEkran: UIViewController {
       almash.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
       almash.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -8),
       almash.widthAnchor.constraint(equalToConstant: 48), almash.heightAnchor.constraint(equalToConstant: 48),
+      zoomTugma.topAnchor.constraint(equalTo: almash.bottomAnchor, constant: 8),
+      zoomTugma.centerXAnchor.constraint(equalTo: almash.centerXAnchor),
+      zoomTugma.widthAnchor.constraint(equalToConstant: 44), zoomTugma.heightAnchor.constraint(equalToConstant: 44),
       uzoq.topAnchor.constraint(equalTo: view.topAnchor), uzoq.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       uzoq.leadingAnchor.constraint(equalTo: view.leadingAnchor), uzoq.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       tepa.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 60),
@@ -149,6 +163,7 @@ final class SuhbatEkran: UIViewController {
                 oz.widthAnchor.constraint(equalToConstant: 105), oz.heightAnchor.constraint(equalToConstant: 140)]
     NSLayoutConstraint.activate(ozKatta)
     almash.accessibilityLabel = suhbat.m("kameraAlmash")
+    zoomTugma.accessibilityLabel = suhbat.m("zoom")
     ovozsizTugma.yozuv = suhbat.m("ovozsiz")
     karnayTugma.yozuv = suhbat.m("karnay")
     tugatTugma.yozuv = suhbat.m("tugatish")
@@ -170,6 +185,27 @@ final class SuhbatEkran: UIViewController {
 
   @objc private func kameraAlmash() { suhbat.kameraAlmash() }
 
+  @objc private func zoomBosildi() {
+    let n = (suhbat.zoom + 0.05).rounded(.down) + 1
+    suhbat.zoomQoy(n > min(3, suhbat.zoomEng) + 0.05 ? 1 : n)
+    zoomYoz()
+  }
+
+  @objc private func chimchi(_ g: UIPinchGestureRecognizer) {
+    guard !zoomTugma.isHidden else { return }
+    if g.state == .began { chimchiBosh = suhbat.zoom }
+    if g.state == .began || g.state == .changed { suhbat.zoomQoy(chimchiBosh * g.scale); zoomYoz() }
+  }
+
+  private func zoomYoz() {
+    let z = (suhbat.zoom * 10).rounded() / 10
+    let yozuv = (z == z.rounded() ? String(Int(z)) : String(format: "%.1f", Double(z)).replacingOccurrences(of: ".", with: ",")) + "×"
+    zoomTugma.setTitle(yozuv, for: .normal)
+    zoomTugma.accessibilityValue = yozuv
+    zoomTugma.setTitleColor(z > 1 ? Rang.toqYashil : .white, for: .normal)
+    zoomTugma.backgroundColor = z > 1 ? Rang.oltin : UIColor.black.withAlphaComponent(0.55)
+  }
+
   private func videoKorinish(_ tugadi: Bool) {
     let s = suhbat
     if let y = s.uzoqVideo, uzoqYol !== y { uzoqYol = y; y.add(uzoq) }
@@ -186,6 +222,9 @@ final class SuhbatEkran: UIViewController {
     }
     almash.isHidden = !ozBor
     almash.isEnabled = !s.kameraBand
+    zoomTugma.isHidden = !ozBor || s.zoomEng < 1.5
+    zoomTugma.isEnabled = !s.kameraBand
+    zoomYoz()
     doira.isHidden = tasvir
     tepaOraliq?.constant = tasvir ? 10 : 84
     view.backgroundColor = tasvir ? .black : UIColor(named: "Fon")

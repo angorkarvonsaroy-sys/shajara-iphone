@@ -8,6 +8,8 @@ final class Kamera {
   private let manba: RTCVideoSource
   private let oluvchi: RTCVideoCapturer
   private static let kadr = 24
+  private var hozirgi: AVCaptureDevice?
+  private(set) var zoom: CGFloat = 1
 
   init(_ zavod: RTCPeerConnectionFactory) {
     manba = zavod.videoSource()
@@ -30,13 +32,17 @@ final class Kamera {
   func yoq(_ keyin: @escaping (Bool) -> Void) {
     #if targetEnvironment(simulator)
     (oluvchi as? SoxtaKamera)?.yoq(old: old)
+    zoomQoy(1)
     keyin(true)
     #else
     guard let k = oluvchi as? RTCCameraVideoCapturer, let q = qurilma(), let f = shakl(q) else { keyin(false); return }
     let eng = f.videoSupportedFrameRateRanges.map { $0.maxFrameRate }.max() ?? 30
     k.startCapture(with: q, format: f, fps: min(Kamera.kadr, Int(eng))) { xato in
       if let x = xato { NSLog("[shajara] kamera ochilmadi: \(x)") }
-      DispatchQueue.main.async { keyin(xato == nil) }
+      DispatchQueue.main.async {
+        if xato == nil { self.hozirgi = q; self.zoomQoy(1) }
+        keyin(xato == nil)
+      }
     }
     #endif
   }
@@ -46,8 +52,34 @@ final class Kamera {
     (oluvchi as? SoxtaKamera)?.ochir()
     keyin?()
     #else
+    hozirgi = nil
+    zoom = 1
     guard let k = oluvchi as? RTCCameraVideoCapturer else { keyin?(); return }
     k.stopCapture { DispatchQueue.main.async { keyin?() } }
+    #endif
+  }
+
+  var zoomEng: CGFloat {
+    #if targetEnvironment(simulator)
+    return 5
+    #else
+    return max(1, min(5, hozirgi?.activeFormat.videoMaxZoomFactor ?? 1))
+    #endif
+  }
+
+  func zoomQoy(_ n: CGFloat) {
+    let z = max(1, min(zoomEng, n))
+    #if targetEnvironment(simulator)
+    (oluvchi as? SoxtaKamera)?.zoom = z
+    zoom = z
+    #else
+    guard let q = hozirgi else { return }
+    do {
+      try q.lockForConfiguration()
+      q.videoZoomFactor = z
+      q.unlockForConfiguration()
+      zoom = z
+    } catch { NSLog("[shajara] yaqinlashtirish: \(error)") }
     #endif
   }
 
@@ -89,6 +121,7 @@ final class SoxtaKamera: RTCVideoCapturer {
   private var soat: Timer?
   private var n = 0
   private var old = true
+  var zoom: CGFloat = 1
 
   func yoq(old o: Bool) {
     precondition(soat == nil, "kamera to'xtatilmay boshqasi ochildi")
@@ -109,11 +142,12 @@ final class SoxtaKamera: RTCVideoCapturer {
     CVPixelBufferLockBaseAddress(p, [])
     if let a = CVPixelBufferGetBaseAddress(p) {
       let qator = CVPixelBufferGetBytesPerRow(p)
+      let kv = min(240, Int(24 * zoom))
       for y in 0..<640 {
         let r = UInt32((y + n * 8) % 640) * 255 / 640
         let rang: UInt32 = old ? (0xFF00_4060 | (r << 8)) : (0xFF60_0040 | (r << 8))
         let s = (a + y * qator).assumingMemoryBound(to: UInt32.self)
-        for x in 0..<480 { s[x] = rang }
+        for x in 0..<480 { s[x] = abs(y - 320) < kv && abs(x - 240) < kv ? 0xFFFF_FFFF : rang }
       }
     }
     CVPixelBufferUnlockBaseAddress(p, [])

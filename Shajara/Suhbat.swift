@@ -289,6 +289,13 @@ final class Suhbat: NSObject {
     }
   }
 
+  var zoom: CGFloat { kamera?.zoom ?? 1 }
+  var zoomEng: CGFloat { kameraYoniq ? kamera?.zoomEng ?? 1 : 1 }
+  func zoomQoy(_ n: CGFloat) {
+    guard kameraYoniq, !kameraBand, bosqich != .tugadi else { return }
+    kamera?.zoomQoy(n)
+  }
+
   private func kameraTekshir() {
     guard video, kameraIstak, !kameraYoniq, !kameraBand, !fonda, bosqich != .tugadi else { return }
     kameraBand = true

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { WebSocketServer } from 'ws';
 
@@ -12,20 +12,20 @@ const matn = {
   ulanmadiIzoh: 'Qayta qo‘ng‘iroq qiling.', tiklanmoqda: 'Aloqa tiklanmoqda…', xato: 'Xato', mikJim: 'Mikrofoningiz jim', uzoqJim: 'Narigi tomon jim', mikrofon: 'Mikrofon yopiq',
   tugatish: 'Tugatish', qayta: 'Qayta qo‘ng‘iroq qilish', yopish: 'Yopish', karnay: 'Karnay', ovozsiz: 'Ovozsiz', suhbatga: 'Suhbatga qaytish', sozlama: 'Sozlamalar', narigi: 'Suhbatdoshingiz go‘shakni qo‘ydi.',
   kameraYoq: 'Kamerani yoqish', kameraOchir: 'Kamerani o‘chirish', kameraAlmash: 'Kamerani almashtirish', kameraXato: 'Kamera ochilmadi', videoYoq: 'Videoni yoqish',
-  uzoqVideo: 'Suhbatdoshingiz videoni yoqdi. Sizning kamerangiz o‘chiq.', videoHozirmas: 'Video hozir ochilmadi', videoRuxsat: 'Video mumkin emas', videoEski: 'Ovozli davom etadi',
+  uzoqVideo: 'Suhbatdoshingiz videoni yoqdi. Sizning kamerangiz o‘chiq.', videoHozirmas: 'Video hozir ochilmadi', videoRuxsat: 'Video mumkin emas', videoEski: 'Ovozli davom etadi', zoom: 'Yaqinlashtirish',
 };
 let ilova = null; let chrome = null; let id = 0; let uygondi = 0; let sahifa = 0; let sorov = 0; let kelgan = []; let olchov = []; let videoli = false; let kamera = null;
 const ber = (w, x) => { if (w && w.readyState === 1) w.send(JSON.stringify(x)); };
 
 const PAGE = `<meta charset="utf-8"><title>narigi tomon</title><script>
-let ws, pc, id, chaqiruvchi, kut = [], v;
+let ws, pc, id, chaqiruvchi, kut = [], v, ek;
 const y = (x) => ws.send(JSON.stringify(x));
 async function yarat() {
   const m = await navigator.mediaDevices.getUserMedia({ audio: true, video: { width: 640, height: 480 } });
   v = m.getVideoTracks()[0];
   pc = new RTCPeerConnection(); pc.addTrack(m.getAudioTracks()[0], m);
   pc.onicecandidate = (e) => e.candidate && y({ tur: 'ice', id, ice: e.candidate.toJSON() });
-  pc.ontrack = (e) => { if (e.track.kind === 'video') return; const a = new Audio(); a.srcObject = e.streams[0]; a.play(); };
+  pc.ontrack = (e) => { if (e.track.kind === 'video') { ek = document.createElement('video'); ek.muted = true; ek.srcObject = new MediaStream([e.track]); ek.play(); return; } const a = new Audio(); a.srcObject = e.streams[0]; a.play(); };
 }
 window.boshla = async (c) => { chaqiruvchi = c; await yarat(); ws = new WebSocket('ws://localhost:4100/qongiroq/ws?chrome=1');
   ws.onmessage = async (e) => { const x = JSON.parse(e.data); id = x.id || id;
@@ -36,6 +36,8 @@ window.boshla = async (c) => { chaqiruvchi = c; await yarat(); ws = new WebSocke
   }; await new Promise((r) => { ws.onopen = r; }); };
 window.olcha = async () => { const r = { ulanish: pc.connectionState, keldi: 0, ketdi: 0, kuch: 0, kadr: 0, eni: 0 };
   (await pc.getStats()).forEach((x) => { if (x.kind === 'video') { if (x.type === 'inbound-rtp') { r.kadr = x.framesDecoded; r.eni = x.frameWidth + 'x' + x.frameHeight; } return; } if (x.type === 'inbound-rtp') { r.keldi = x.packetsReceived; r.kuch = x.totalAudioEnergy; } if (x.type === 'outbound-rtp') r.ketdi = x.packetsSent; }); return r; };
+window.oq = () => { if (!ek || !ek.videoWidth) return 0; const c = document.createElement('canvas'); c.width = 240; c.height = 320; const g = c.getContext('2d');
+  g.drawImage(ek, 0, 0, 240, 320); const d = g.getImageData(0, 160, 240, 1).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 190 && d[i + 1] > 190 && d[i + 2] > 190) n += 1; return n / 24; };
 window.yop = () => { pc.close(); ws.close(); };
 </script>`;
 
@@ -133,6 +135,19 @@ try {
     ber(chrome, { tur: 'qabul', id }); ber(ilova, { tur: 'qabul', id });
   });
   await suhbat('kelgan video', true, async () => { och('-sinov-qongiroq', String(id)); }, true);
+  videoli = true; kelgan = []; id += 1;
+  await p.goto(`${S}/narigi`); await p.evaluate(() => window.boshla(true));
+  let chiq = ''; let kod = null; const oq = [];
+  const x = spawn('xcodebuild', ['test-without-building', '-project', 'Shajara.xcodeproj', '-scheme', 'Shajara', '-destination', `id=${UDID}`, '-derivedDataPath', 'build', '-only-testing:ShajaraSinov/ZoomSinov'],
+    { env: { ...process.env, TEST_RUNNER_ZOOM: String(id), TEST_RUNNER_ISH: ISH } });
+  for (const o of [x.stdout, x.stderr]) o.on('data', (d) => { chiq += d; });
+  x.on('close', (k) => { kod = k; });
+  await kut(async () => { const n = Math.round(10 * await p.evaluate(() => window.oq())) / 10; if (n && n !== oq.at(-1)) oq.push(n); return kod !== null; }, 420);
+  if (kod === null) x.kill();
+  if (kod !== 0) console.log(chiq.split('\n').filter((l) => /error:|failed|Test Case/.test(l)).slice(0, 20).join('\n').slice(0, 3000));
+  tek('yaqinlashtirish: tugma va ikki barmoq', kod === 0, { kod });
+  tek('yaqinlashtirish: narigi tomonda tasvir kattalashadi va joyiga qaytadi', [1, 2, 3].every((n) => oq.some((y) => Math.abs(y - n) < 0.25)), oq.slice(0, 60));
+  await p.evaluate(() => window.yop());
   och('-ochish', `${S}/qongiroq/3`);
   tek('server rad etsa — sahifaning o‘zi ochiladi', await kut(() => sahifa > 0, 30), { sahifa });
 } catch (e) { tek('sinov to‘xtadi', false, String(e.stack).slice(0, 600)); }
