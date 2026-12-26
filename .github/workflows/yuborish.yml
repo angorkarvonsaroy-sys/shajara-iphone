@@ -34,7 +34,6 @@ jobs:
           SABAB=
           if [ "$BOR" = x ]; then SABAB="app-store muhiti o'qilmadi"
           elif [ "$AMAL" = Avto ] && [ "$AVTO" != true ]; then SABAB="Avtomatik yo'l hozircha o'chiq"
-          elif [ "$AMAL" = Avto ] && [ "$BOR" != 0 ]; then SABAB="app-store muhitida tasdiqlovchi hali turibdi"
           elif [ "$AMAL" != Avto ] && [ "$BOR" = 0 ] && [ "$AVTO" != true ]; then SABAB="app-store muhitida tasdiqlovchi qo'yilmagan"; fi
           if [ -z "$SABAB" ]; then echo "bor=1" >> "$GITHUB_OUTPUT"
           else echo "::notice title=YUBORILMADI::$SABAB"; printf '## %s\n\n%s\n' YUBORILMADI "$SABAB" >> "$GITHUB_STEP_SUMMARY"; fi
