@@ -2,7 +2,7 @@ import Foundation
 
 enum Matn {
 
-  static var yozuv = "lotin"
+  static var yozuv = Eslab.yozuv
 
   static func tanla(_ lotin: String, _ kirill: String, _ arab: String) -> String {
     switch yozuv {
@@ -27,6 +27,7 @@ enum Matn {
   static var internetKutish: String {
     tanla("Internet qaytishi bilan sahifa o‘zi ochiladi.", "Интернет қайтиши билан саҳифа ўзи очилади.", "اینتېرنېت قیتیشی بیلن سهیفه اوزی آچیلدی.")
   }
+  static var yuklanmoqda: String { tanla("Yuklanmoqda…", "Юкланмоқда…", "یوکلنماقده…") }
   static var ulanmoqda: String { tanla("Ulanmoqda…", "Уланмоқда…", "اولنماقده…") }
   static var saytOchilmadi: String { tanla("Sayt hozir ochilmadi", "Сайт ҳозир очилмади", "سیت هازیر آچیلمدی") }
   static var oziUrinadi: String {

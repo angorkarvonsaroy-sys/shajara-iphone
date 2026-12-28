@@ -62,7 +62,7 @@ final class Qongiroq: NSObject {
     return UUID(uuidString: "5A4A5241-0000-4000-\(h.prefix(4))-\(h.suffix(12))") ?? UUID()
   }
 
-  func keldi(_ payload: [AnyHashable: Any], tugadi: @escaping () -> Void) {
+  func keldi(_ payload: [AnyHashable: Any], sahifadan: ((String) -> Void)? = nil, tugadi: @escaping () -> Void) {
     let id = Int64(String(describing: payload["id"] ?? "")) ?? 0
     let h = Holat(id)
     let u = CXCallUpdate()
@@ -79,12 +79,16 @@ final class Qongiroq: NSObject {
         NSLog("[shajara] qo'ng'iroq oynasi: \(id) \(xato.map { "XATO \($0)" } ?? "ochildi")")
         guard let self = self else { return }
         if let x = xato {
+          let kod = (x as NSError).code
+          let bor = kod == CXErrorCodeIncomingCallError.Code.callUUIDAlreadyExists.rawValue
+          if let s = sahifadan { s(bor ? "ha" : kod == CXErrorCodeIncomingCallError.Code.filteredByDoNotDisturb.rawValue ? "jim" : "yoq"); return }
 
-          if (x as NSError).code != CXErrorCodeIncomingCallError.Code.callUUIDAlreadyExists.rawValue { self.uygondi(h, jiringlaydi: false, urinish: 1) }
+          if !bor { self.uygondi(h, jiringlaydi: false, urinish: 1) }
           return
         }
-        guard id > 0, self.faol == nil else { self.provayder.reportCall(with: h.uuid, endedAt: nil, reason: .failed); return }
+        guard id > 0, self.faol == nil else { self.provayder.reportCall(with: h.uuid, endedAt: nil, reason: .failed); sahifadan?("yoq"); return }
         self.faol = h
+        sahifadan?("ha")
         self.uygondi(h, jiringlaydi: true, urinish: 1)
         h.xabarchi = Xabarchi(xizmat: true) { [weak self, weak h] x in if let h = h { self?.xabar(h, x) } }
         DispatchQueue.main.asyncAfter(deadline: .now() + Qongiroq.engKopSoniya) { [weak self, weak h] in
@@ -92,6 +96,16 @@ final class Qongiroq: NSObject {
         }
       }
     }
+  }
+
+  func sahifadanJiringla(_ id: Int64, _ javob: @escaping (String) -> Void) {
+    #if targetEnvironment(simulator)
+    javob("yoq")
+    #else
+    guard id > 0, faol == nil || faol?.id == id, !soralmoqda else { javob("yoq"); return }
+    if faol?.id == id { javob("ha"); return }
+    keldi(["id": id], sahifadan: javob) {}
+    #endif
   }
 
   private func uygondi(_ h: Holat, jiringlaydi: Bool, urinish: Int) {
@@ -197,6 +211,7 @@ final class Qongiroq: NSObject {
     e.tugat = { [weak self] in self?.tugatIstak() }
     e.ovozsiz = { [weak self] x in self?.ovozsizIstak(x) }
     e.qayta = { if let u = URL(string: "\(Sayt.asos)/qongiroq/\(kimga)\(h.video ? "?video=1" : "")") { Asosiy.och(u) } }
+    e.xatga = { ovozli in Asosiy.nusxa?.xatgaOch(kimga, ovozli: ovozli) }
     s.videoBoldi = { [weak self] in
       guard !h.tizimsiz else { return }
       let u = CXCallUpdate()
@@ -207,6 +222,7 @@ final class Qongiroq: NSObject {
     s.ulandiXabar = { [weak self] in
       if h.chiquvchi, !h.tizimsiz { self?.provayder.reportOutgoingCall(with: h.uuid, connectedAt: Date()) }
       #if DEBUG
+      if let v = Asosiy.sinovArgument("-sinov-jim").flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + v) { OvozYoli.sinovToxta() } }
       if let v = Asosiy.sinovArgument("-sinov-video").flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + v) { [weak s] in s?.kameraBos() } }
       if let v = Asosiy.sinovArgument("-sinov-almash").flatMap(Double.init) {
         for (n, ish) in ["a", "a", "a", "k", "k", "a", "aa", "k", "k", "a", "a"].enumerated() {

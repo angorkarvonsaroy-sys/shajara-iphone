@@ -71,7 +71,7 @@ jobs:
                   if x["name"] in ("iPhone 17","iPhone 16"): print(x["udid"]); sys.exit()
           ')
           sina() { TEST_RUNNER_ISH=$ISH xcodebuild -project Shajara.xcodeproj -scheme Shajara -destination "id=$UDID" -derivedDataPath build test >/tmp/ui.log 2>&1; }
-          xcrun swiftc -O Shajara/OvozKuch.swift Sinov/kuch/main.swift -o /tmp/kuch && /tmp/kuch || KUCH=1
+          xcrun swiftc -O Shajara/OvozKuch.swift Shajara/OvozNazorat.swift Sinov/kuch/main.swift -o /tmp/kuch && /tmp/kuch || KUCH=1
           sina; NATIJA=$?
           # Simulyatorning o'zi ochilmagan bo'lsa (birorta sinov boshlanmagan) — bir marta qayta; yiqilgan sinov qayta yurmaydi
           if [ $NATIJA != 0 ] && ! grep -qE "Test Case .*(passed|failed)" /tmp/ui.log; then

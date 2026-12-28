@@ -45,6 +45,23 @@ enum Bildirishnoma {
     UIApplication.shared.applicationIconBadgeNumber = 0
   }
 
+  fileprivate static let ohangId = "ohang"
+  static func ohang() {
+    let c = UNMutableNotificationContent()
+    c.sound = .default
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: ohangId, content: c, trigger: nil)) { x in
+      if let x = x { NSLog("[shajara] ohang: \(x)") }
+    }
+  }
+
+  static func xatOl(_ kimdan: String, _ keyin: @escaping () -> Void) {
+    let m = UNUserNotificationCenter.current()
+    m.getDeliveredNotifications { r in
+      m.removeDeliveredNotifications(withIdentifiers: r.filter { $0.request.content.threadIdentifier == "xat-\(kimdan)" }.map { $0.request.identifier })
+      DispatchQueue.main.async(execute: keyin)
+    }
+  }
+
   static func sahifa(_ info: [AnyHashable: Any]) -> URL? {
     guard let yol = info["yol"] as? String,
           yol.range(of: "^/(?:[A-Za-z0-9][A-Za-z0-9/_-]{0,150})?(?:#[A-Za-z0-9_-]{1,60})?$", options: .regularExpression) != nil else { return nil }
@@ -55,7 +72,7 @@ enum Bildirishnoma {
 extension Ilova: UNUserNotificationCenterDelegate {
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                               withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-    completionHandler([])
+    completionHandler(notification.request.identifier == Bildirishnoma.ohangId ? [.sound] : [])
   }
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
@@ -63,6 +80,12 @@ extension Ilova: UNUserNotificationCenterDelegate {
     if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
        let u = Bildirishnoma.sahifa(response.notification.request.content.userInfo) { Asosiy.och(u) }
     completionHandler()
+  }
+
+  func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                   fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+    guard userInfo["tur"] as? String == "xatyoq", let k = userInfo["kimdan"] as? String else { completionHandler(.noData); return }
+    Bildirishnoma.xatOl(k) { completionHandler(.newData) }
   }
 
   func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

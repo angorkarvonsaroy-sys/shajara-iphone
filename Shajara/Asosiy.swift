@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import WebKit
 import ContactsUI
@@ -19,7 +20,9 @@ final class Asosiy: UIViewController {
   private var kontaktMaydon: String?
   private var yiqilganVaqt = Date.distantPast
   private var yuklashlar: [ObjectIdentifier: URL] = [:]
-  private var sahifaFoni: UIColor?
+  private var sahifaFoni: UIColor? = Eslab.fon
+  private var ochilish: Ochilish?
+  private var galereyaga: Set<ObjectIdentifier> = []
 
   private(set) static weak var nusxa: Asosiy?
 
@@ -32,7 +35,8 @@ final class Asosiy: UIViewController {
 
   override func loadView() {
     let quti = UIView()
-    quti.backgroundColor = UIColor(named: "Fon")
+    let fon = sahifaFoni ?? UIColor(named: "Fon")
+    quti.backgroundColor = fon
 
     let sozlama = WKWebViewConfiguration()
     sozlama.websiteDataStore = .default()
@@ -49,6 +53,7 @@ final class Asosiy: UIViewController {
     uc.add(koprik, name: "chop")
     uc.add(koprik, name: "google")
     uc.add(koprik, name: "apple")
+    for n in ["ohang", "titra", "galereya", "rang", "chizildi"] { uc.add(koprik, name: n) }
     sozlama.userContentController = uc
     Asosiy.koprikQoy(uc)
 
@@ -62,8 +67,8 @@ final class Asosiy: UIViewController {
     w.uiDelegate = self
     w.allowsBackForwardNavigationGestures = true
     w.isOpaque = false
-    w.backgroundColor = UIColor(named: "Fon")
-    w.scrollView.backgroundColor = UIColor(named: "Fon")
+    w.backgroundColor = fon
+    w.scrollView.backgroundColor = fon
     w.translatesAutoresizingMaskIntoConstraints = false
     quti.addSubview(w)
 
@@ -83,6 +88,11 @@ final class Asosiy: UIViewController {
       xato.leadingAnchor.constraint(equalTo: quti.leadingAnchor),
       xato.trailingAnchor.constraint(equalTo: quti.trailingAnchor),
     ])
+    let o = Ochilish(fon: fon)
+    o.frame = quti.bounds
+    o.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    quti.addSubview(o)
+    ochilish = o
     web = w
     view = quti
   }
@@ -105,6 +115,8 @@ final class Asosiy: UIViewController {
     }
     tarmoq.start(queue: DispatchQueue.global(qos: .utility))
     web.configuration.websiteDataStore.httpCookieStore.add(self)
+    NotificationCenter.default.addObserver(self, selector: #selector(harfOzgardi), name: UIContentSizeCategory.didChangeNotification, object: nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in self?.chizildi() }
     #if DEBUG
     sinovBoshla(boshlash)
     #else
@@ -149,12 +161,18 @@ final class Asosiy: UIViewController {
     if ochiq { xato.isHidden = false }
   }
 
+  private func chizildi() {
+    ochilish?.ket()
+    ochilish = nil
+  }
+
   private func sahifaRanginiOl() {
     let js = "(function(){try{var c=getComputedStyle(document.body).backgroundColor;"
       + "if(!c||c==='rgba(0, 0, 0, 0)'||c==='transparent')c=getComputedStyle(document.documentElement).backgroundColor;return c}catch(e){return ''}})()"
     web.evaluateJavaScript(js) { [weak self] natija, _ in
       guard let self = self, let s = natija as? String, let rang = UIColor(cssRgb: s) else { return }
       self.sahifaFoni = rang
+      Eslab.fon = rang
       self.view.backgroundColor = rang
       self.web.backgroundColor = rang
       self.web.scrollView.backgroundColor = rang
@@ -167,6 +185,7 @@ final class Asosiy: UIViewController {
       let bizniki = cookies.filter { $0.domain == Sayt.host || $0.domain.hasSuffix("." + Sayt.host) }
       let y = bizniki.first { $0.name == "yozuv" }?.value
       Matn.yozuv = (y == "kirill" || y == "arab") ? y! : "lotin"
+      Eslab.yozuv = Matn.yozuv
 
       if Seans.qoy(bizniki.first { $0.name == Seans.nom }?.value) {
         if Seans.token == nil { UIApplication.shared.unregisterForRemoteNotifications(); Belgi.ketdi("apns") }
@@ -199,6 +218,18 @@ final class Asosiy: UIViewController {
       };
       window.ShajaraGoogleOyna = { och: function (u) { m.google.postMessage(String(u || '')); } };
       if (\(AppleKirish.bor)) window.ShajaraApple = { kir: function (n) { m.apple.postMessage(String(n || '')); } };
+      window.ShajaraOhang = {
+        xat: function () { if (window.__shajaraRuxsat !== 'bor') return false; m.ohang.postMessage(0); return true; },
+        jiringla: function (id) { m.ohang.postMessage(Number(id) || 0); }
+      };
+      // iPhone'da sahifa titrata olmaydi: tegish belgilari (yozish boshlandi, menyu ochildi) — ilovadan. Uzun va ketma-ket titrash (jiringlash) o'tmaydi
+      if (!navigator.vibrate) navigator.vibrate = function (ms) { if (ms > 0 && ms <= 60) m.titra.postMessage(ms); return true; };
+      window.ShajaraGalereya = { saqla: function (u) { m.galereya.postMessage(String(new URL(u, location.href))); } };
+      window.addEventListener('rejim-almashdi', function () { m.rang.postMessage(1); });
+      document.addEventListener('DOMContentLoaded', function () {
+        requestAnimationFrame(function () { requestAnimationFrame(function () { m.rang.postMessage(1); m.chizildi.postMessage(1); }); });
+      });
+      if (\(harfFoiz) !== 100 && document.documentElement) document.documentElement.style.setProperty('-webkit-text-size-adjust', '\(harfFoiz)%');
       window.print = function () { m.chop.postMessage(1); };
       try { var q = '; path=/; max-age=31536000; samesite=lax' + (location.protocol === 'https:' ? '; secure' : ''); document.cookie = 'qobiq=ios' + q; document.cookie = 'qobiqg=1' + q; if (window.ShajaraApple) document.cookie = 'qobiqa=1' + q; } catch (e) {}
     })();
@@ -211,6 +242,18 @@ final class Asosiy: UIViewController {
     #if DEBUG
     if let js = sinovSkripti { uc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
     #endif
+  }
+
+  private static var harfFoiz: Int {
+    #if DEBUG
+    if let n = sinovArgument("-harf").flatMap(Int.init) { return n }
+    #endif
+    return Int(min(150, max(100, UIFontMetrics(forTextStyle: .body).scaledValue(for: 100))).rounded())
+  }
+
+  @objc private func harfOzgardi() {
+    Asosiy.koprikQoy(web.configuration.userContentController)
+    web.evaluateJavaScript("document.documentElement.style.setProperty('-webkit-text-size-adjust','\(Asosiy.harfFoiz)%');window.dispatchEvent(new Event('resize'))", completionHandler: nil)
   }
 
   func ruxsatOzgardi() {
@@ -232,6 +275,18 @@ final class Asosiy: UIViewController {
       Bildirishnoma.sora()
     case "chop":
       chopEt()
+    case "ohang":
+      ohang((m.body as? NSNumber)?.int64Value ?? 0)
+    case "titra":
+
+      try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
+      UIImpactFeedbackGenerator(style: ((m.body as? NSNumber)?.intValue ?? 0) >= 20 ? .medium : .light).impactOccurred()
+    case "galereya":
+      galereyagaSaqla(String(describing: m.body))
+    case "rang":
+      sahifaRanginiOl()
+    case "chizildi":
+      chizildi()
     case "google":
       google.och(String(describing: m.body), oyna: view.window) { [weak self] token, xato in
         self?.kirishNatija("shajaraGoogleNatija", token, xato)
@@ -248,6 +303,32 @@ final class Asosiy: UIViewController {
   private func kirishNatija(_ nom: String, _ token: String, _ xato: String) {
     guard let data = try? JSONSerialization.data(withJSONObject: [token, xato]), let json = String(data: data, encoding: .utf8) else { return }
     web.evaluateJavaScript("window.\(nom)&&window.\(nom).apply(null,\(json))", completionHandler: nil)
+  }
+
+  private func ohang(_ id: Int64) {
+    if id == 0 { Bildirishnoma.ohang(); return }
+    Qongiroq.nusxa.sahifadanJiringla(id) { [weak self] x in
+      self?.web.evaluateJavaScript("window.shajaraJiringNatija&&window.shajaraJiringNatija(\(id),'\(x)')", completionHandler: nil)
+    }
+  }
+
+  private func galereyagaSaqla(_ manzil: String) {
+    guard let u = URL(string: manzil), Sayt.ichki(u) else { galereyaNatija(false, "xato"); return }
+    web.startDownload(using: URLRequest(url: u)) { [weak self] d in
+      self?.galereyaga.insert(ObjectIdentifier(d))
+      self?.yuklashQabul(d)
+    }
+  }
+
+  private func galereyaNatija(_ ok: Bool, _ sabab: String) {
+    web.evaluateJavaScript("window.shajaraGalereyaNatija&&window.shajaraGalereyaNatija(\(ok),'\(sabab)')", completionHandler: nil)
+  }
+
+  func xatgaOch(_ kimga: Int64, ovozli: Bool) {
+    guard let u = URL(string: "\(Sayt.asos)/xatlar/\(kimga)") else { return }
+    guard Sayt.ichki(web.url), xato.isHidden else { och(u); return }
+    let belgi = ovozli ? "try{sessionStorage.setItem('qnOvozXabar',JSON.stringify({k:\(kimga),t:Date.now()}))}catch(e){}" : ""
+    web.evaluateJavaScript(belgi + ";location.href='/xatlar/\(kimga)';0") { [weak self] _, x in if x != nil { self?.och(u) } }
   }
 
   private func chopEt() {
@@ -354,6 +435,7 @@ extension Asosiy: WKNavigationDelegate {
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     xato.isHidden = true
+    chizildi()
     urinish = 0
     qaytaIsh?.cancel()
     oxirgiUsulPost = false
@@ -384,6 +466,7 @@ extension Asosiy: WKNavigationDelegate {
     urinish += 1
     xato.holat = !tarmoqBor ? .internetYoq : (urinish <= 2 ? .ulanmoqda : .saytOchilmadi)
     xato.isHidden = false
+    chizildi()
     rejala(soniya)
   }
 
@@ -464,12 +547,24 @@ extension Asosiy: WKDownloadDelegate {
   }
 
   func downloadDidFinish(_ download: WKDownload) {
+    let galereya = galereyaga.remove(ObjectIdentifier(download)) != nil
     guard let fayl = yuklashlar.removeValue(forKey: ObjectIdentifier(download)) else { return }
-    ulash(fayl)
+    guard galereya, let tur = Galereya.turi(fayl) else { if galereya { galereyaNatija(false, "ulash") }; ulash(fayl); return }
+    Galereya.qoy(fayl, tur) { [weak self] n in
+      if n == .saqlandi {
+        try? FileManager.default.removeItem(at: fayl.deletingLastPathComponent())
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        self?.galereyaNatija(true, "")
+      } else {
+        self?.galereyaNatija(false, "ulash")
+        self?.ulash(fayl)
+      }
+    }
   }
 
   func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
     yuklashlar.removeValue(forKey: ObjectIdentifier(download))
+    if galereyaga.remove(ObjectIdentifier(download)) != nil { galereyaNatija(false, "xato"); return }
     xabar(Matn.yuklanmadi)
   }
 }

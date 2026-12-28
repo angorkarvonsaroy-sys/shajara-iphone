@@ -43,6 +43,7 @@ enum OvozYoli {
     RTCAudioSessionConfiguration.setWebRTC(c)
     s.lockForConfiguration()
     do { try s.setConfiguration(c) } catch { NSLog("[shajara] ovoz rejimi: \(error)") }
+    try? AVAudioSession.sharedInstance().setPreferredInput(nil)
     s.unlockForConfiguration()
   }
 
@@ -50,16 +51,19 @@ enum OvozYoli {
     let s = RTCAudioSession.sharedInstance()
     s.audioSessionDidActivate(a)
     s.isAudioEnabled = true
+    berilgan = true
   }
 
   static func ochdi(_ a: AVAudioSession) {
     let s = RTCAudioSession.sharedInstance()
+    berilgan = false
     s.audioSessionDidDeactivate(a)
     s.isAudioEnabled = false
   }
 
   static func ozim(_ yoq: Bool) {
     let s = RTCAudioSession.sharedInstance()
+    berilgan = yoq
     if !yoq { s.isAudioEnabled = false }
     s.lockForConfiguration()
     do { try s.setActive(yoq) } catch { NSLog("[shajara] ovoz yoqilmadi: \(error)") }
@@ -73,6 +77,50 @@ enum OvozYoli {
     do { try s.overrideOutputAudioPort(yoq ? .speaker : .none) } catch { NSLog("[shajara] karnay: \(error)") }
     s.unlockForConfiguration()
   }
+
+  private(set) static var berilgan = false
+
+  static var simsiz: AVAudioSessionPortDescription? {
+    AVAudioSession.sharedInstance().availableInputs?.first { $0.portType == .bluetoothHFP || $0.portType == .bluetoothLE || $0.portType == .carAudio }
+  }
+
+  static var simsizda: Bool {
+    guard let c = chiqish else { return false }
+    return c == .bluetoothHFP || c == .bluetoothLE || c == .bluetoothA2DP || c == .carAudio
+  }
+
+  static var mikTashqida: Bool {
+    guard let p = AVAudioSession.sharedInstance().currentRoute.inputs.first?.portType else { return false }
+    return p != .builtInMic
+  }
+
+  static func telefonga(baland: Bool) {
+    kirish(AVAudioSession.sharedInstance().availableInputs?.first { $0.portType == .builtInMic }, baland)
+  }
+
+  static func simsizga() { kirish(simsiz, false) }
+
+  private static func kirish(_ p: AVAudioSessionPortDescription?, _ baland: Bool) {
+    let s = RTCAudioSession.sharedInstance()
+    s.lockForConfiguration()
+    do {
+      if let p = p { try s.setPreferredInput(p) }
+      try s.overrideOutputAudioPort(baland ? .speaker : .none)
+    } catch { NSLog("[shajara] ovoz yo'li: \(error)") }
+    s.unlockForConfiguration()
+  }
+
+  static func yangidan() {
+    guard berilgan else { return }
+    let s = RTCAudioSession.sharedInstance()
+    s.isAudioEnabled = false
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if berilgan { s.isAudioEnabled = true } }
+  }
+
+  #if DEBUG
+
+  static func sinovToxta() { RTCAudioSession.sharedInstance().isAudioEnabled = false }
+  #endif
 
   private static var chiqish: AVAudioSession.Port? { AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType }
   static var karnayda: Bool { chiqish == .builtInSpeaker }
@@ -152,6 +200,14 @@ final class Suhbat: NSObject {
   private(set) var izoh: String?
   private(set) var boshlandi: Date?
   private(set) var sabab: String?
+
+  private(set) var ozim = false
+  private(set) var xatMumkin = true
+
+  var ozYopiladi: Bool {
+    guard bosqich == .tugadi else { return false }
+    return ozim || sabab == "boshqa" || (boshlandi != nil && !["javobsiz", "rad", "band", "uzildi", "tugagan", "ulanmadi", "xato"].contains(sabab ?? ""))
+  }
   private(set) var ovozsiz = false
 
   private(set) var video = false
@@ -251,6 +307,7 @@ final class Suhbat: NSObject {
 
   func tugat() {
     guard bosqich != .tugadi else { return }
+    ozim = true
     olchovYubor(oxir: true)
     if id != nil { yubor("tugat", ["yol": "tugma"]) } else { bekorKerak = true }
     yakunla("tugatildi", masofadan: false)
@@ -474,6 +531,7 @@ final class Suhbat: NSObject {
     if tur == "xato" {
       guard qabulVaqt == nil else { return }
       let s = x["sabab"] as? String ?? ""
+      xatMumkin = s != "ruxsat" && s != "topilmadi"
       if s != "band" { izohQoy(m(["ruxsat": "ruxsat", "topilmadi": "topilmadi", "videoRuxsat": "videoRuxsat"][s] ?? "xato")) }
       yakunla(s == "band" ? "band" : "xato", masofadan: true)
       return
@@ -519,7 +577,8 @@ final class Suhbat: NSObject {
       kameraAyt()
       if chiquvchi, let p = pc, p.signalingState != .stable { taklif(qayta: true) } else if !ulanganmi { tiklashBoshla(darhol: true) }
     case "mikjim":
-      if (x["jim"] as? Bool) == true { izohQoy(m("uzoqJim")) } else if izoh == m("uzoqJim") { izohQoy(nil) }
+      uzoqSignal = (x["jim"] as? Bool) == true
+      if uzoqSignal { jimIzohi() } else if izoh == m("uzoqJim"), !nazorat.uzoqXabar { izohQoy(nil) }
     case "kamera":
       uzoqKamera = (x["yoniq"] as? Bool) == true
       if uzoqKamera, video, !kameraIstak { qisqaIzoh("uzoqVideo") } else { ozgardi?() }
@@ -728,10 +787,10 @@ final class Suhbat: NSObject {
     }
   }
 
-  private struct Olchov { var soniya = 0; var mik = -1.0; var ketdi = -1; var keldi = -1; var kel = -1.0; var vKeldi = 0; var vKetdi = 0 }
+  private struct Olchov { var soniya = 0; var mik = -1.0; var ketdi = -1; var keldi = -1; var kel = -1.0; var vKeldi = 0; var vKetdi = 0; var mikVaqt = -1.0; var kelVaqt = -1.0 }
   private var olchov: Olchov?
-  private var mikNol = 0
-  private var mikXabar = false
+  private var nazorat = OvozNazorat()
+  private var uzoqSignal = false
   private var mikJimS = 0
   private var kelJimS = 0
 
@@ -749,9 +808,10 @@ final class Suhbat: NSObject {
         }
         for x in r.statistics.values where (x.values["kind"] as? String) == "audio" {
           let e = (x.values["totalAudioEnergy"] as? NSNumber)?.doubleValue
-          if x.type == "media-source" { o.mik = e ?? -1 }
+          let t = (x.values["totalSamplesDuration"] as? NSNumber)?.doubleValue ?? -1
+          if x.type == "media-source" { o.mik = e ?? -1; o.mikVaqt = t }
           if x.type == "outbound-rtp" { o.ketdi = (x.values["packetsSent"] as? NSNumber)?.intValue ?? -1 }
-          if x.type == "inbound-rtp" { o.keldi = (x.values["packetsReceived"] as? NSNumber)?.intValue ?? -1; o.kel = e ?? -1 }
+          if x.type == "inbound-rtp" { o.keldi = (x.values["packetsReceived"] as? NSNumber)?.intValue ?? -1; o.kel = e ?? -1; o.kelVaqt = t }
         }
         DispatchQueue.main.async { self?.olchandi(o, yubor: reja.contains(s) || (s > 60 && s % 120 == 0)) }
       }
@@ -766,17 +826,28 @@ final class Suhbat: NSObject {
     }
     olchov = o
 
-    if o.mik == 0, !ovozsiz { mikNol += 1 } else { mikNol = 0 }
-    if mikNol >= 10, !mikXabar {
-      mikXabar = true
-      izohQoy(m("mikJim"))
-      self.yubor("mikjim", ["jim": true])
-    } else if mikXabar, o.mik > 0 {
-      mikXabar = false
-      if izoh == m("mikJim") { izohQoy(nil) }
-      self.yubor("mikjim", ["jim": false])
+    let ishlar = nazorat.qadam(.init(mik: o.mik, mikVaqt: o.mikVaqt, keldi: o.keldi, kelVaqt: o.kelVaqt),
+                               .init(ulangan: ulanganmi, ovozsiz: ovozsiz, berilgan: OvozYoli.berilgan, tashqida: OvozYoli.mikTashqida))
+    for i in ishlar {
+      NSLog("[shajara] ovoz nazorati: \(i) s=\(o.soniya)")
+      switch i {
+      case .telefonga: OvozYoli.telefonga(baland: video)
+      case .yangidan: OvozYoli.yangidan()
+      case .mikJim(let jim):
+        self.yubor("mikjim", ["jim": jim])
+        if !jim, izoh == m("mikJim") { izohQoy(nil) }
+      case .uzoqJim(let jim): if !jim, !uzoqSignal, izoh == m("uzoqJim") { izohQoy(nil) }
+      }
     }
+    if nazorat.mikXabar, o.soniya % 5 == 0 { self.yubor("mikjim", ["jim": true]) }
+    jimIzohi()
+    if !ishlar.isEmpty { olchovYubor(oxir: false); return }
     if yubor { olchovYubor(oxir: false) }
+  }
+
+  private func jimIzohi() {
+    guard izoh == nil || (izoh == m("uzoqJim") && nazorat.mikXabar) else { return }
+    if nazorat.mikXabar { if izoh != m("mikJim") { izohQoy(m("mikJim")) } } else if uzoqSignal || nazorat.uzoqXabar { izohQoy(m("uzoqJim")) }
   }
 
   private func olchovYubor(oxir: Bool) {
@@ -785,7 +856,7 @@ final class Suhbat: NSObject {
     let e = { (x: Double) -> Int in x < 0 ? -1 : Int(min(2e9, x * 1e9)) }
     NSLog("[shajara] suhbat: ovoz s=\(o.soniya) mik=\(e(o.mik)) ketdi=\(o.ketdi) keldi=\(o.keldi) kel=\(e(o.kel)) kuch=\(k.kuch) gap=\(k.gap) karnay=\(OvozYoli.karnayda) quloq=\(OvozYoli.quloqda) kadr keldi=\(o.vKeldi) ketdi=\(o.vKetdi)")
     tashxis("ovoz", ["s": o.soniya, "mik": e(o.mik), "ket": o.ketdi, "kel": o.keldi, "kelE": e(o.kel), "el": 1, "yol": OvozYoli.quloqda ? 0 : OvozYoli.karnayda ? 1 : 2,
-                     "baland": OvozYoli.karnayda ? 1 : 0, "tuzat": mikXabar ? 3 : 0, "video": video ? 1 : 0, "kam": kameraYoniq ? 1 : 0, "oxir": oxir ? 1 : 0, "mj": mikJimS, "kj": kelJimS, "yt": 0, "vk": o.vKeldi, "vt": o.vKetdi,
+                     "baland": OvozYoli.karnayda ? 1 : 0, "tuzat": nazorat.tuzat, "video": video ? 1 : 0, "kam": kameraYoniq ? 1 : 0, "oxir": oxir ? 1 : 0, "mj": mikJimS, "kj": kelJimS, "yt": nazorat.yangidanSoni, "vk": o.vKeldi, "vt": o.vKetdi,
                      "il": [3, OvozYoli.quloqda ? 1 : OvozYoli.karnayda ? 2 : 7, ovozsiz ? 1 : 0, Int((OvozYoli.balandlik * 15).rounded()), 15, Int(k.kuch.rounded()), Int(-k.gap.rounded())]])
   }
 

@@ -24,6 +24,8 @@ final class SuhbatEkran: UIViewController {
   var ovozsiz: ((Bool) -> Void)?
   var qayta: (() -> Void)?
 
+  var xatga: ((Bool) -> Void)?
+
   private let rasm = UIImageView()
   private let harf = UILabel()
   private let nom = UILabel()
@@ -32,10 +34,13 @@ final class SuhbatEkran: UIViewController {
   private let izoh = UILabel()
   private lazy var ovozsizTugma = DumaloqTugma("mic.slash.fill") { [weak self] in if let s = self { s.ovozsiz?(!s.suhbat.ovozsiz) } }
   private lazy var kameraTugma = DumaloqTugma("video.fill") { [weak self] in self?.suhbat.kameraBos() }
-  private lazy var karnayTugma = DumaloqTugma("speaker.wave.2.fill") { [weak self] in OvozYoli.karnay(!OvozYoli.karnayda); self?.yangila() }
+  private lazy var karnayTugma = DumaloqTugma("speaker.wave.2.fill") { [weak self] in self?.karnayBos() }
   private lazy var tugatTugma = DumaloqTugma("phone.down.fill", rang: Rang.qizil) { [weak self] in self?.tugat?() }
-  private lazy var qaytaTugma = DumaloqTugma("phone.fill", rang: Rang.yashil) { [weak self] in self?.yop { self?.qayta?() } }
-  private lazy var yopTugma = DumaloqTugma("xmark") { [weak self] in self?.yop() }
+  private lazy var qaytaTugma = DumaloqTugma("phone.fill", rang: Rang.yashil) { [weak self] in self?.tanlov { $0.qayta?() } }
+  private lazy var xatTugma = DumaloqTugma("text.bubble.fill") { [weak self] in self?.tanlov { $0.xatga?(false) } }
+  private lazy var ovozXabarTugma = DumaloqTugma("mic.fill") { [weak self] in self?.tanlov { $0.xatga?(true) } }
+  private lazy var yopTugma = DumaloqTugma("xmark") { [weak self] in self?.tanlov { _ in } }
+  private var tugadiVaqt: Date?
   private let kichik = UIButton(type: .system)
   private let almash = UIButton(type: .system)
   private let zoomTugma = UIButton(type: .custom)
@@ -113,7 +118,7 @@ final class SuhbatEkran: UIViewController {
     tepa.alignment = .center
     tepa.spacing = 12
     tepa.setCustomSpacing(22, after: doira)
-    let tugmalar = UIStackView(arrangedSubviews: [karnayTugma, kameraTugma, ovozsizTugma, tugatTugma, yopTugma, qaytaTugma])
+    let tugmalar = UIStackView(arrangedSubviews: [karnayTugma, kameraTugma, ovozsizTugma, tugatTugma, xatTugma, ovozXabarTugma, qaytaTugma, yopTugma])
     tugmalar.axis = .horizontal
     tugmalar.distribution = .fillEqually
     tugmalar.alignment = .top
@@ -130,6 +135,9 @@ final class SuhbatEkran: UIViewController {
     zoomTugma.layer.borderColor = Rang.oltin.cgColor
     zoomTugma.addTarget(self, action: #selector(zoomBosildi), for: .touchUpInside)
     view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(chimchi)))
+    let teg = UITapGestureRecognizer(target: self, action: #selector(tegildi))
+    teg.cancelsTouchesInView = false
+    view.addGestureRecognizer(teg)
     for v in [tepa, tugmalar, kichik, almash, zoomTugma] as [UIView] {
       v.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(v)
@@ -169,6 +177,8 @@ final class SuhbatEkran: UIViewController {
     tugatTugma.yozuv = suhbat.m("tugatish")
     qaytaTugma.yozuv = suhbat.m("qayta")
     yopTugma.yozuv = suhbat.m("yopish")
+    xatTugma.yozuv = suhbat.m("xatYoz")
+    ovozXabarTugma.yozuv = suhbat.m("ovozXabar")
     kichik.accessibilityLabel = suhbat.m("yopish")
     NotificationCenter.default.addObserver(self, selector: #selector(yolOzgardi), name: AVAudioSession.routeChangeNotification, object: nil)
     soat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.vaqtYoz() }
@@ -184,6 +194,30 @@ final class SuhbatEkran: UIViewController {
   }
 
   @objc private func kameraAlmash() { suhbat.kameraAlmash() }
+
+  private func karnayBos() {
+    guard let q = OvozYoli.simsiz else { OvozYoli.karnay(!OvozYoli.karnayda); yangila(); return }
+    let a = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+    let qosh = { (nom: String, hozir: Bool, ish: @escaping () -> Void) in
+      let x = UIAlertAction(title: hozir ? "✓ " + nom : nom, style: .default) { [weak self] _ in ish(); self?.yangila() }
+      a.addAction(x)
+    }
+    qosh(suhbat.m("telefondan"), OvozYoli.quloqda) { OvozYoli.telefonga(baland: false) }
+    qosh(suhbat.m("karnay"), OvozYoli.karnayda) { OvozYoli.telefonga(baland: true) }
+    qosh(q.portName, OvozYoli.simsizda) { OvozYoli.simsizga() }
+    a.addAction(UIAlertAction(title: suhbat.m("yopish"), style: .cancel))
+    a.popoverPresentationController?.sourceView = karnayTugma
+    present(a, animated: true)
+  }
+
+  private func tanlov(_ ish: @escaping (SuhbatEkran) -> Void) {
+    guard Date().timeIntervalSince(tugadiVaqt ?? .distantPast) > 0.7 else { return }
+    yop { ish(self) }
+  }
+
+  @objc private func tegildi() {
+    if yopilyapti, Date().timeIntervalSince(tugadiVaqt ?? Date()) > 0.3 { yop() }
+  }
 
   @objc private func zoomBosildi() {
     let n = (suhbat.zoom + 0.05).rounded(.down) + 1
@@ -274,20 +308,32 @@ final class SuhbatEkran: UIViewController {
     videoKorinish(tugadi)
     tugatTugma.isHidden = tugadi
     kichik.isHidden = tugadi
-    qaytaTugma.isHidden = !tugadi
-    yopTugma.isHidden = !tugadi
+    if tugadi, tugadiVaqt == nil {
+      tugadiVaqt = Date()
+      if let a = presentedViewController as? UIAlertController { a.dismiss(animated: false) }
+    }
+    let tanla = tugadi && !suhbat.ozYopiladi
+    let xatBor = tanla && suhbat.xatMumkin && !suhbat.m("xatYoz").isEmpty
+    qaytaTugma.isHidden = !tanla
+    yopTugma.isHidden = !tanla
+    xatTugma.isHidden = !xatBor
+    ovozXabarTugma.isHidden = !xatBor
     ovozsizTugma.bosiq = suhbat.ovozsiz
     karnayTugma.bosiq = OvozYoli.karnayda
+    let q = OvozYoli.simsizda ? OvozYoli.simsiz : nil
+    karnayTugma.belgiQoy(q == nil ? "speaker.wave.2.fill" : "headphones")
+    karnayTugma.yozuv = q?.portName ?? suhbat.m("karnay")
 
     UIDevice.current.isProximityMonitoringEnabled = !tugadi && OvozYoli.quloqda && view.window != nil
 
-    if tugadi, suhbat.boshlandi != nil, !yopilyapti {
+    if tugadi, suhbat.ozYopiladi, !yopilyapti {
       yopilyapti = true
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in self?.yop() }
+      DispatchQueue.main.asyncAfter(deadline: .now() + (suhbat.ozim ? 0.7 : 2)) { [weak self] in self?.yop() }
     }
   }
 
   func yop(_ keyin: (() -> Void)? = nil) {
+    if isBeingDismissed { return }
     if presentingViewController == nil { keyin?(); return }
     dismiss(animated: true, completion: keyin)
   }
@@ -308,6 +354,7 @@ private func soya(_ v: UIView, _ bor: Bool) {
 private final class DumaloqTugma: UIControl {
   private let doira = UIView()
   private let belgi = UIImageView()
+  private var belgiNomi = ""
   private let matn = UILabel()
   private let rang: UIColor?
   private let ish: () -> Void
@@ -322,7 +369,7 @@ private final class DumaloqTugma: UIControl {
     super.init(frame: .zero)
     isAccessibilityElement = true
     accessibilityTraits = .button
-    belgi.image = UIImage(systemName: nom, withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold))
+    belgiQoy(nom)
     belgi.contentMode = .center
     belgi.translatesAutoresizingMaskIntoConstraints = false
     doira.addSubview(belgi)
@@ -351,6 +398,12 @@ private final class DumaloqTugma: UIControl {
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) ishlatilmaydi") }
+
+  func belgiQoy(_ nom: String) {
+    guard nom != belgiNomi else { return }
+    belgiNomi = nom
+    belgi.image = UIImage(systemName: nom, withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold))
+  }
 
   private func boya() {
     doira.backgroundColor = rang ?? (bosiq ? Rang.yashil : Rang.doira)

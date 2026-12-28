@@ -13,8 +13,9 @@ const matn = {
   tugatish: 'Tugatish', qayta: 'Qayta qo‘ng‘iroq qilish', yopish: 'Yopish', karnay: 'Karnay', ovozsiz: 'Ovozsiz', suhbatga: 'Suhbatga qaytish', sozlama: 'Sozlamalar', narigi: 'Suhbatdoshingiz go‘shakni qo‘ydi.',
   kameraYoq: 'Kamerani yoqish', kameraOchir: 'Kamerani o‘chirish', kameraAlmash: 'Kamerani almashtirish', kameraXato: 'Kamera ochilmadi', videoYoq: 'Videoni yoqish',
   uzoqVideo: 'Suhbatdoshingiz videoni yoqdi. Sizning kamerangiz o‘chiq.', videoHozirmas: 'Video hozir ochilmadi', videoRuxsat: 'Video mumkin emas', videoEski: 'Ovozli davom etadi', zoom: 'Yaqinlashtirish',
+  telefondan: 'Telefonning o‘zidan gaplashish', xatYoz: 'Xat yozish', ovozXabar: 'Ovozli xabar',
 };
-let ilova = null; let chrome = null; let id = 0; let uygondi = 0; let sahifa = 0; let sorov = 0; let kelgan = []; let olchov = []; let videoli = false; let kamera = null;
+let ilova = null; let chrome = null; let id = 0; let uygondi = 0; let sahifa = 0; let sorov = 0; let kelgan = []; let olchov = []; let videoli = false; let kamera = null; const natija = {};
 const ber = (w, x) => { if (w && w.readyState === 1) w.send(JSON.stringify(x)); };
 
 const PAGE = `<meta charset="utf-8"><title>narigi tomon</title><script>
@@ -41,6 +42,15 @@ window.oq = () => { if (!ek || !ek.videoWidth) return 0; const c = document.crea
 window.yop = () => { pc.close(); ws.close(); };
 </script>`;
 
+const KOPRIK = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="background:#10231c;color:#eee;font:20px serif;padding:40px 24px"><h1>Ko'priklar</h1><script>
+const y = (k, v) => fetch('/natija?k=' + k + '&v=' + encodeURIComponent(v), { method: 'POST' });
+window.shajaraGalereyaNatija = (ok, s) => y('galereya', ok + ':' + s);
+window.shajaraJiringNatija = (id, x) => y('jiringla', id + ':' + x);
+addEventListener('load', () => { y('titra', String(navigator.vibrate && navigator.vibrate(10))); y('harf', getComputedStyle(document.documentElement).webkitTextSizeAdjust + ' ' + document.querySelector('h1').getBoundingClientRect().height);
+  ShajaraOhang.jiringla(77); y('xat', String(ShajaraOhang.xat())); setTimeout(() => ShajaraGalereya.saqla('/rasm.png?yuklab=1'), 1500); });
+</script>`;
+const RASM = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
 const http = createServer((req, res) => {
   const u = new URL(req.url, S);
   if (u.pathname !== '/narigi') sorov += 1;
@@ -50,6 +60,10 @@ const http = createServer((req, res) => {
   if (u.pathname === '/qongiroq/nativ/2') { json(200, { ok: true, video: videoli, vm: true, nom: 'Sherzod Sinovov', harf: 'S', rasm: null, matn, iceServers: [] }); return; }
   if (u.pathname.startsWith('/qongiroq/nativ/')) { json(403, { ok: false }); return; }
   if (u.pathname === '/qongiroq/3') sahifa += 1;
+  if (u.pathname === '/natija') natija[u.searchParams.get('k')] = u.searchParams.get('v');
+  if (u.pathname === '/xatlar/2') natija.xatlar = 'ochildi';
+  if (u.pathname === '/koprik') { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(KOPRIK); return; }
+  if (u.pathname === '/rasm.png') { res.writeHead(200, { 'content-type': 'image/png', 'content-disposition': 'attachment; filename="rasm.png"' }); res.end(RASM); return; }
   if (req.method === 'POST') { json(200, { ok: true }); return; }
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="background:#f6f3ea;font:22px serif;padding:40px 24px"><h1>Sinov sahifasi</h1><p><a href="/qongiroq/2">Qo‘ng‘iroq qilish</a></p>');
@@ -82,7 +96,7 @@ const kut = async (f, s) => { for (let i = 0; i < s * 4; i += 1) { if (await f()
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
 const p = await (await b.newContext()).newPage();
 const narigi = async (n = 3) => { try { await p.goto(`${S}/narigi`, { timeout: 60_000 }); } catch (e) { if (n < 2) throw e; await narigi(n - 1); } };
-const suhbat = async (nom, chaqiruvchi, boshla, video = false) => {
+const suhbat = async (nom, chaqiruvchi, boshla, video = false, tiklash = false) => {
   videoli = video; kamera = null; kelgan = []; olchov = []; ilova = null;
   await narigi();
   if (chaqiruvchi) id += 1;
@@ -98,7 +112,15 @@ const suhbat = async (nom, chaqiruvchi, boshla, video = false) => {
   await tinch(11000);
   const o = await p.evaluate(() => window.olcha());
   rasm(`${nom}-suhbat`);
-  tek(`${nom}: ilovadan ovoz keladi`, o.keldi - a.keldi > 300, o);
+  if (!tiklash) tek(`${nom}: ilovadan ovoz keladi`, o.keldi - a.keldi > 300, o);
+  if (tiklash) { // ovoz qurilmasi 3-soniyada bilinmasdan to'xtatilgan
+    const x = await p.evaluate(() => window.olcha()); await tinch(3000);
+    const y = await p.evaluate(() => window.olcha()); const oz = olchov.at(-1) || {};
+    tek(`${nom}: to'xtagan ovoz o'zi tiklanadi`, y.keldi - x.keldi > 100 && oz.yt === 1 && oz.tuzat === 2, { oldin: a, x, y, oz });
+    ber(ilova, { tur: 'tugadi', id, sabab: 'tugatildi', narigi: true }); await tinch(3000);
+    await p.evaluate(() => window.yop());
+    return;
+  }
   const i = olchov.at(-1) || {};
   console.log(`::notice::${nom}: mikrofon ${i.mik > 0 ? 'ISHLAYAPTI' : 'jim'} ${i.mik}`);
   tek(`${nom}: past ovoz ko'tariladi`, i.il?.[5] > 4 && i.il[6] < 60, i.il || null);
@@ -136,6 +158,17 @@ try {
     ber(chrome, { tur: 'qabul', id }); ber(ilova, { tur: 'qabul', id });
   });
   await suhbat('kelgan video', true, async () => { och('-sinov-qongiroq', String(id)); }, true);
+  await suhbat('tiklash', true, async () => { och('-sinov-qongiroq', String(id), '-sinov-jim', '3'); }, false, true);
+  videoli = false; kelgan = []; och('-ochish', `${S}/qongiroq/2`);
+  if (await kut(() => kelgan.includes('chaqir'), 60)) { await tinch(1500); ber(ilova, { tur: 'tugadi', id, sabab: 'javobsiz' }); await tinch(4000); rasm('javobsiz-tanlov'); }
+  sim('privacy', UDID, 'grant', 'photos-add', 'uz.abrorxatib.shajara');
+  och('-ochish', `${S}/koprik`); await tinch(700); rasm('birinchi-ekran');
+  await kut(() => natija.galereya && natija.jiringla && natija.titra, 40); rasm('koprik');
+  tek('ko\'priklar javob beradi', natija.galereya === 'true:' && natija.jiringla === '77:yoq' && natija.titra === 'true', natija);
+  const oddiy = Number(String(natija.harf || '').split(' ')[1]); natija.harf = '';
+  och('-ochish', `${S}/koprik`, '-UIPreferredContentSizeCategoryName', 'UICTContentSizeCategoryAccessibilityM');
+  await kut(() => natija.harf, 40); await tinch(1500); rasm('katta-yozuv');
+  tek('telefonning katta yozuvi sahifaga o\'tadi', Number(String(natija.harf).split(' ')[1]) > oddiy * 1.2, { oddiy, katta: natija.harf });
   videoli = true; kelgan = []; id += 1;
   await narigi(); await p.evaluate(() => window.boshla(true));
   let chiq = ''; let kod = null; const oq = [];
