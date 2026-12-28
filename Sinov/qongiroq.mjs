@@ -162,9 +162,9 @@ const suhbat = async (nom, chaqiruvchi, boshla, video = false, tiklash = false) 
     rasm(`${nom}-video`);
     if (nom === 'ketgan') { // 40-soniyadan ilova kamerani 7 soniya davomida qayta-qayta almashtiradi (old ↔ orqa, o'chiq, yoniq)
       await tinch(Math.max(0, boshi + 52000 - Date.now()));
-      const x = (await p.evaluate(() => window.olcha())).kadr; await tinch(3000);
-      const y = (await p.evaluate(() => window.olcha())).kadr;
-      tek(`${nom}: kamera qayta-qayta almashsa ham ilova yopilmaydi, video ketaveradi`, y - x > 8 && kamera === true, { x, y, kamera });
+      let x = 0, y = 0; const t = Date.now();
+      const yurdi = await kut(async () => { x = (await p.evaluate(() => window.olcha())).kadr; await tinch(3000); y = (await p.evaluate(() => window.olcha())).kadr; return y - x > 8; }, 2.5);
+      tek(`${nom}: kamera qayta-qayta almashsa ham ilova yopilmaydi, video ketaveradi`, yurdi && kamera === true, { x, y, kamera, ms: Date.now() - t, ilova: olchov.at(-1)?.vt });
       rasm(`${nom}-almash`);
     }
     await tinch(1500);
