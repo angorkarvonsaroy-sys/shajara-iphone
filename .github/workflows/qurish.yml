@@ -2,7 +2,7 @@ name: Qurish
 on:
   push:
     branches: [main]
-    paths: ['Shajara/**', 'Sinov/**', project.yml, .github/workflows/qurish.yml]
+    paths: ['Shajara/**', 'Sinov/**', project.yml, yuborish/reliz.json, .github/workflows/qurish.yml]
   workflow_dispatch:
 permissions: {}
 concurrency:
