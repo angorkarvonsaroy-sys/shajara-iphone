@@ -83,14 +83,9 @@ final class Asosiy: UIViewController {
 
     let g = quti.safeAreaLayoutGuide
 
-    #if DEBUG
-    let past = Asosiy.sinovBormi("-klaviatura-eski") ? g.bottomAnchor : quti.keyboardLayoutGuide.topAnchor
-    #else
-    let past = quti.keyboardLayoutGuide.topAnchor
-    #endif
     NSLayoutConstraint.activate([
       w.topAnchor.constraint(equalTo: g.topAnchor),
-      w.bottomAnchor.constraint(equalTo: past),
+      w.bottomAnchor.constraint(equalTo: g.bottomAnchor),
       w.leadingAnchor.constraint(equalTo: quti.leadingAnchor),
       w.trailingAnchor.constraint(equalTo: quti.trailingAnchor),
       xato.topAnchor.constraint(equalTo: quti.topAnchor),
@@ -126,6 +121,7 @@ final class Asosiy: UIViewController {
   private func klaviaturaIsit() {
     guard ochilish != nil, Seans.token != nil else { return }
     #if DEBUG
+    if Asosiy.sinovBormi("-klaviatura-eski") { return }
     let t0 = CFAbsoluteTimeGetCurrent()
     #endif
     let k = UITextField(frame: .zero)

@@ -239,10 +239,11 @@ try {
     if (kod !== 0) console.log(chiq.split('\n').filter((l) => /error:|failed|Test Case/.test(l)).slice(0, 20).join('\n').slice(0, 3000));
     return kod;
   };
-  for (const u of ['yangi', 'eski']) {
+  for (const u of ['yangi', 'eski', 'yangi2', 'eski2']) {
     const kod = await sinov('KlaviaturaSinov', { TEST_RUNNER_KLAV: u });
-    if (u === 'yangi') tek('klaviatura: ochilishda chiqmaydi, yozish joyi ustida turadi', kod === 0, { kod }); else console.log(`::notice::klaviatura avvalgi usul: ${kod}`);
-    for (const k of Object.keys(natija).filter((n) => n.startsWith(u) && /ochildi|yopildi/.test(n))) console.log(`::notice::klaviatura ${k} ${natija[k].slice(0, 700)}`);
+    tek(`klaviatura ${u}: ochilishda chiqmaydi, yozish joyi ustida turadi, joyiga qaytadi`, kod === 0, { kod });
+    for (const k of Object.keys(natija).filter((n) => n.startsWith(`${u}ochildi`))) console.log(`::notice::klaviatura ${k} ${natija[k].slice(0, 300)}`);
+    console.log(`::notice::klaviatura ${u} ochilish: ${jurnal().split('\n').filter((l) => /tezlik: (klaviatura tayyor|birinchi ekran)/.test(l)).slice(-2).map((l) => l.split('tezlik: ')[1]).join(' · ')}`);
   }
   console.log(jurnal().split('\n').filter((l) => /klaviatura tayyorlandi/.test(l)).slice(-3).join('\n'));
   videoli = true; kelgan = []; id += 1;

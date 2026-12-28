@@ -7,7 +7,7 @@ final class KlaviaturaSinov: XCTestCase {
     let ish = e["ISH"] ?? "/tmp/sinov"
     continueAfterFailure = false
     let a = XCUIApplication(bundleIdentifier: "uz.abrorxatib.shajara")
-    a.launchArguments = ["-server", "http://localhost:4100", "-kirish", "sinov", "-ochish", "http://localhost:4100/xat?u=\(usul)"] + (usul == "eski" ? ["-klaviatura-eski"] : [])
+    a.launchArguments = ["-server", "http://localhost:4100", "-kirish", "sinov", "-ochish", "http://localhost:4100/xat?u=\(usul)"] + (usul.hasPrefix("eski") ? ["-klaviatura-eski"] : [])
     a.launch()
     let rasm = { (n: String) in try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(ish)/klaviatura-\(usul)-\(n).png")) }
     for _ in 0..<12 {
