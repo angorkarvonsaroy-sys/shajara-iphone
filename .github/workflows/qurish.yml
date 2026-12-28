@@ -39,7 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Intel Mac bir necha barobar sekin: boshqasi bo'lmasagina navbat oladi
-          [ "${{ matrix.mac }}" = macos-26-intel ] && sleep 300
+          [ "${{ matrix.mac }}" = macos-26-intel ] && sleep 1200
           if gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/qurish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -f sha="$GITHUB_SHA" >/dev/null 2>&1; then echo "men=1" >> "$GITHUB_OUTPUT"; fi
           X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); sudo xcode-select -s "$X"; xcodebuild -version
       - uses: actions/checkout@v5
