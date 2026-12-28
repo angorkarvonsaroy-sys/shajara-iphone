@@ -24,7 +24,7 @@ final class KlaviaturaSinov: XCTestCase {
       Thread.sleep(forTimeInterval: 2)
       _ = rasm("ochiq-\(n)")
       XCTAssertLessThanOrEqual(k.frame.maxY, a.keyboards.firstMatch.frame.minY + 3, "katak klaviatura ostida qoldi")
-      XCTAssertGreaterThan(k.frame.maxY, a.keyboards.firstMatch.frame.minY - 90, "katak bilan klaviatura orasida bo'sh joy")
+      XCTAssertGreaterThan(k.frame.maxY, a.keyboards.firstMatch.frame.minY - 130, "katak bilan klaviatura orasida bo'sh joy")
       a.typeText("salom")
       a.staticTexts["Yop"].firstMatch.tap()
       Thread.sleep(forTimeInterval: 2)

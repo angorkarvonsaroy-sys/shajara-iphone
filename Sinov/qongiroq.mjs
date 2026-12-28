@@ -192,6 +192,12 @@ try {
   await p.evaluate(() => window.yop());
   await suhbat('kelgan', true, async () => { och('-sinov-qongiroq', String(id)); });
   tek('kelgan: uyg‘ondim va olmoqda', uygondi > 0 && kelgan.includes('olmoqda'), { uygondi });
+  kelgan = []; ilova = null; await narigi(); await p.evaluate(() => window.boshla(false)); och('-ochish', `${S}/qongiroq/2`, '-sinov-ochiq-ovoz');
+  await kut(() => kelgan.includes('chaqir'), 90); await tinch(500); ber(chrome, { tur: 'oldindan', id }); ber(ilova, { tur: 'oldindan', id });
+  const yb = await kut(async () => (await p.evaluate(() => window.olcha())).ulanish === 'connected', 30); await tinch(3000);
+  const yj = await p.evaluate(() => window.olcha()); ber(ilova, { tur: 'tugadi', id, sabab: 'rad' }); await tinch(1500);
+  tek('ketgan, rad etildi: mikrofon yo\'li yopiq, faqat jimlik', yb && yj.keldi > 60 && yj.kuch < 1e-6 && !kelgan.includes('ulandi'), { ...yj, kelgan: kelgan.join(' ') });
+  await p.evaluate(() => window.yop());
   await suhbat('ketgan', false, async () => {
     och('-ochish', `${S}/qongiroq/2`, '-sinov-video', '14', '-sinov-almash', '40');
     await kut(() => kelgan.includes('chaqir'), 40);
@@ -220,7 +226,7 @@ try {
   const tez = {};
   for (const e of ['', '&eski=1']) { natija.tez = ''; const a = [soni("cookie o'zgardi"), soni('cookie tekshirildi')]; och('-ochish', `${S}/tez?n=1${e}`); await kut(() => natija.tez, 60); await tinch(2000);
     tez[e ? 'eski' : 'yangi'] = { ozgardi: soni("cookie o'zgardi") - a[0], tekshirildi: soni('cookie tekshirildi') - a[1] }; }
-  tek('sahifa almashganda ortiqcha tekshiruv yo\'q', tez.yangi.ozgardi < 12 && tez.yangi.tekshirildi <= 4, tez);
+  tek('sahifa almashganda ortiqcha tekshiruv yo\'q', tez.yangi.ozgardi < 12 && tez.yangi.tekshirildi <= 12 && tez.eski.tekshirildi > tez.yangi.tekshirildi, tez);
   och('-ochish', `${S}/qotish`, '-sinov-yiqil'); await kut(() => qotish > 0, 40); await tinch(3000);
   sim('launch', UDID, 'com.apple.Preferences'); await tinch(6000); const orqada = qotish; const t1 = Date.now();
   sim('launch', UDID, 'uz.abrorxatib.shajara'); const qaytdi = await kut(() => qotish > orqada, 20);

@@ -29,7 +29,7 @@ struct SuhbatMalumot {
 enum OvozYoli {
   private static var tayyor = false
 
-  static var ushla = false { didSet { if !ushla, oldValue, berilgan { RTCAudioSession.sharedInstance().isAudioEnabled = true } } }
+  static var ushla = false { didSet { if ushla != oldValue, berilgan { RTCAudioSession.sharedInstance().isAudioEnabled = !ushla } } }
 
   static func qolda() {
     guard !tayyor else { return }
@@ -237,7 +237,6 @@ final class Suhbat: NSObject {
   private var ovozBor = false
   private var pc: RTCPeerConnection?
   private var mikrofon: RTCAudioTrack?
-  private var mikJonatgich: RTCRtpSender?
   private var videoTasdiq = false
   private var videogaOtdi = false
   private var videoOvozi = false
@@ -335,7 +334,6 @@ final class Suhbat: NSObject {
     pc?.close()
     pc = nil
     mikrofon = nil
-    mikJonatgich = nil
     NSLog("[shajara] suhbat: javob berilmadi, tayyorlangan ulanish yopildi")
   }
 
@@ -397,11 +395,7 @@ final class Suhbat: NSObject {
     ozgardi?()
   }
 
-  private func mikrofonQoy() {
-    mikrofon?.isEnabled = !ovozsiz && qabulVaqt != nil
-    let yol = oldin && qabulVaqt == nil ? nil : mikrofon
-    if let j = mikJonatgich, j.track?.trackId != yol?.trackId { j.track = yol }
-  }
+  private func mikrofonQoy() { mikrofon?.isEnabled = !ovozsiz && qabulVaqt != nil }
 
   func ovozTayyor() {
     ovozBor = true
@@ -630,6 +624,9 @@ final class Suhbat: NSObject {
       oldinTaklif = true
       mikrofonQoy()
       OvozYoli.ushla = true
+      #if DEBUG
+      if Asosiy.sinovBormi("-sinov-ochiq-ovoz") { OvozYoli.ushla = false }
+      #endif
       taklif(qayta: false)
     case "jiringlayapti":
       if chiquvchi, qabulVaqt == nil { jiringlayapti() }
@@ -730,7 +727,7 @@ final class Suhbat: NSObject {
     guard let p = Suhbat.zavod.peerConnection(with: c, constraints: bosh, delegate: self) else { return }
     let t = Suhbat.zavod.audioTrack(with: Suhbat.zavod.audioSource(with: bosh), trackId: "ovoz")
     t.isEnabled = !ovozsiz && qabulVaqt != nil
-    mikJonatgich = p.add(t, streamIds: ["suhbat"])
+    p.add(t, streamIds: ["suhbat"])
     mikrofon = t
     pc = p
   }
@@ -969,7 +966,6 @@ final class Suhbat: NSObject {
     pc?.close()
     pc = nil
     mikrofon = nil
-    mikJonatgich = nil
     OvozYoli.ushla = false
     sabab = s
     if s == "ulanmadi" { izohQoy(m("ulanmadiIzoh")) } else if gaplashildi { izohQoy(nil) }
