@@ -64,6 +64,25 @@ extension Asosiy {
     }
   }
 
+  func sinovVaqti(_ nima: String) {
+    var k = kinfo_proc(), n = MemoryLayout<kinfo_proc>.stride
+    var m: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+    guard sysctl(&m, 4, &k, &n, nil, 0) == 0 else { return }
+    let t = k.kp_proc.p_starttime
+    let bosh = Double(t.tv_sec) + Double(t.tv_usec) / 1_000_000
+    NSLog("[shajara] tezlik: \(nima) %.0f ms", (Date().timeIntervalSince1970 - bosh) * 1000)
+  }
+
+  func sinovYiqit() {
+    guard Asosiy.sinovBormi("-sinov-yiqil") else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+      let s = NSSelectorFromString("_killWebContentProcess")
+      guard let w = self?.web, w.responds(to: s) else { NSLog("[shajara] tezlik: yiqitib bo'lmadi"); return }
+      w.perform(s)
+      NSLog("[shajara] tezlik: sahifa jarayoni orqada to'xtatildi")
+    }
+  }
+
   func sinovBoshla(_ boshlash: URL) {
     let boshla = { [weak self] in
       self?.och(boshlash)

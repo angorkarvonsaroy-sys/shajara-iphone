@@ -22,6 +22,7 @@ final class Qongiroq: NSObject {
     var xabarchi: Xabarchi?
     var malumot: SuhbatMalumot?
     var suhbat: Suhbat?
+    var tayyor: Suhbat?
     init(_ id: Int64, chiquvchi: Bool = false) { self.id = id; self.chiquvchi = chiquvchi; self.uuid = chiquvchi ? UUID() : Qongiroq.uuid(id) }
   }
 
@@ -29,7 +30,9 @@ final class Qongiroq: NSObject {
   private let provayder: CXProvider
   private let boshqaruv = CXCallController()
   private var reyestr: PKPushRegistry?
-  private var faol: Holat?
+  private var faol: Holat? {
+    didSet { if let e = oldValue, e !== faol, e.suhbat == nil { e.tayyor?.tashla(); e.tayyor = nil } }
+  }
   private var ekran: SuhbatEkran?
   private var ovozFaol = false
   private var soralmoqda = false
@@ -146,6 +149,7 @@ final class Qongiroq: NSObject {
       case .javob(let j):
         h.malumot = SuhbatMalumot(j)
         h.sahifada = h.malumot == nil
+        self.tayyorla(h)
       case .rad: h.sahifada = true
       case .tarmoqYoq:
         if urinish < 10 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in if self?.faol === h { self?.malumotOl(h, urinish + 1) } }; return }
@@ -155,10 +159,21 @@ final class Qongiroq: NSObject {
     }
   }
 
+  private func tayyorla(_ h: Holat) {
+    guard !h.javobBerildi, OvozYoli.ruxsat, h.malumot != nil else { return }
+    Suhbat.isit { [weak self, weak h] in
+      guard let self = self, let h = h, self.faol === h, !h.javobBerildi, h.tayyor == nil, let m = h.malumot, let k = h.kimdan, let x = h.xabarchi else { return }
+      let s = Suhbat(kimga: k, id: h.id, malumot: m, xabarchi: x, video: h.video, kamera: h.kamera, kutish: true)
+      h.tayyor = s
+      s.tayyorla()
+    }
+  }
+
   private func xabar(_ h: Holat, _ x: [String: Any]) {
     guard faol === h, h.suhbat == nil, (x["id"] as? NSNumber)?.int64Value == h.id else { return }
     switch x["tur"] as? String {
     case "jiringla": kimligi(h, x)
+    case "sdp", "ice": h.tayyor?.oldinXabar(x)
     case "tugadi":
       let sabab = x["sabab"] as? String
       tugat(h, sabab == "boshqa" ? .answeredElsewhere : sabab == "rad" ? .declinedElsewhere : sabab == "javobsiz" ? .unanswered : .remoteEnded)
@@ -204,7 +219,8 @@ final class Qongiroq: NSObject {
   }
 
   private func suhbatBoshla(_ h: Holat, _ m: SuhbatMalumot, _ kimga: Int64) {
-    let s = Suhbat(kimga: kimga, id: h.chiquvchi && h.id == 0 ? nil : h.id, malumot: m, xabarchi: h.xabarchi, video: h.video, kamera: h.kamera)
+    h.tayyor?.kameraIstakQoy(h.kamera)
+    let s = h.tayyor ?? Suhbat(kimga: kimga, id: h.chiquvchi && h.id == 0 ? nil : h.id, malumot: m, xabarchi: h.xabarchi, video: h.video, kamera: h.kamera)
     h.suhbat = s
     let e = SuhbatEkran(s)
     ekran = e
@@ -350,7 +366,8 @@ final class Qongiroq: NSObject {
 
     keldi(["tur": "qongiroq", "id": id]) {
       NSLog("[shajara] sinov: xabar qabul qilindi")
-      DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+      if Asosiy.sinovBormi("-sinov-javobsiz") { return }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
         guard let self = self, let h = self.faol else { return }
         NSLog("[shajara] sinov: javob berildi \(self.javob(h.uuid))")
       }

@@ -11,7 +11,8 @@ enum Eslab {
     set {
       var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
       guard let x = newValue, x.getRed(&r, green: &g, blue: &b, alpha: &a) else { return }
-      d.set(Int((r * 255).rounded()) << 16 | Int((g * 255).rounded()) << 8 | Int((b * 255).rounded()), forKey: "fon")
+      let son = Int((r * 255).rounded()) << 16 | Int((g * 255).rounded()) << 8 | Int((b * 255).rounded())
+      if d.object(forKey: "fon") as? Int != son { d.set(son, forKey: "fon") }
     }
   }
 
@@ -46,6 +47,7 @@ final class Ochilish: UIView {
   required init?(coder: NSCoder) { fatalError("init(coder:) ishlatilmaydi") }
 
   func ket() {
+    isUserInteractionEnabled = false
     UIView.animate(withDuration: 0.18, animations: { self.alpha = 0 }, completion: { _ in self.removeFromSuperview() })
   }
 }

@@ -29,13 +29,19 @@ struct SuhbatMalumot {
 enum OvozYoli {
   private static var tayyor = false
 
-  static func sozla() {
+  static var ushla = false { didSet { if !ushla, oldValue, berilgan { RTCAudioSession.sharedInstance().isAudioEnabled = true } } }
+
+  static func qolda() {
+    guard !tayyor else { return }
+    tayyor = true
     let s = RTCAudioSession.sharedInstance()
-    if !tayyor {
-      tayyor = true
-      s.useManualAudio = true
-      s.isAudioEnabled = false
-    }
+    s.useManualAudio = true
+    s.isAudioEnabled = false
+  }
+
+  static func sozla() {
+    qolda()
+    let s = RTCAudioSession.sharedInstance()
     let c = RTCAudioSessionConfiguration.webRTC()
     c.category = AVAudioSession.Category.playAndRecord.rawValue
     c.mode = AVAudioSession.Mode.voiceChat.rawValue
@@ -50,7 +56,7 @@ enum OvozYoli {
   static func yoqildi(_ a: AVAudioSession) {
     let s = RTCAudioSession.sharedInstance()
     s.audioSessionDidActivate(a)
-    s.isAudioEnabled = true
+    s.isAudioEnabled = !ushla
     berilgan = true
   }
 
@@ -68,7 +74,7 @@ enum OvozYoli {
     s.lockForConfiguration()
     do { try s.setActive(yoq) } catch { NSLog("[shajara] ovoz yoqilmadi: \(error)") }
     s.unlockForConfiguration()
-    if yoq { s.isAudioEnabled = true }
+    if yoq { s.isAudioEnabled = !ushla }
   }
 
   static func karnay(_ yoq: Bool) {
@@ -114,7 +120,7 @@ enum OvozYoli {
     guard berilgan else { return }
     let s = RTCAudioSession.sharedInstance()
     s.isAudioEnabled = false
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if berilgan { s.isAudioEnabled = true } }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if berilgan { s.isAudioEnabled = !ushla } }
   }
 
   #if DEBUG
@@ -231,6 +237,7 @@ final class Suhbat: NSObject {
   private var ovozBor = false
   private var pc: RTCPeerConnection?
   private var mikrofon: RTCAudioTrack?
+  private var mikJonatgich: RTCRtpSender?
   private var videoTasdiq = false
   private var videogaOtdi = false
   private var videoOvozi = false
@@ -250,6 +257,9 @@ final class Suhbat: NSObject {
   private var nomzod = ["host": 0, "srflx": 0, "relay": 0]
   private var uzoqNomzod = ["host": 0, "srflx": 0, "relay": 0]
   private var iceXato: [Int] = []
+  private var kutish = false
+  private var oldin = false
+  private var oldinTaklif = false
 
   private static let ulanishKutish: TimeInterval = 20
   private static let zavod: RTCPeerConnectionFactory = {
@@ -260,7 +270,7 @@ final class Suhbat: NSObject {
                                     decoderFactory: RTCDefaultVideoDecoderFactory(), audioProcessingModule: o)
   }()
 
-  init(kimga: Int64, id: Int64?, malumot: SuhbatMalumot, xabarchi: Xabarchi?, video: Bool, kamera: Bool) {
+  init(kimga: Int64, id: Int64?, malumot: SuhbatMalumot, xabarchi: Xabarchi?, video: Bool, kamera: Bool, kutish: Bool = false) {
     self.kimga = kimga
     self.id = id
     self.malumot = malumot
@@ -270,11 +280,16 @@ final class Suhbat: NSObject {
     self.video = video && malumot.vm
     kameraIstak = self.video && kamera
     super.init()
-    fonda = UIApplication.shared.applicationState == .background
+    self.kutish = kutish
     holatMatni = m(id == nil ? "chaqirilmoqda" : "ulanmoqda")
-    self.xabarchi.keldi = { [weak self] x in self?.xabar(x) }
-    self.xabarchi.uzildi = { [weak self] in self?.xabarchiUzildi() }
-    self.xabarchi.qaytaUlandi = { [weak self] in
+    if !kutish { tinglashBoshla() }
+  }
+
+  private func tinglashBoshla() {
+    fonda = UIApplication.shared.applicationState == .background
+    xabarchi.keldi = { [weak self] x in self?.xabar(x) }
+    xabarchi.uzildi = { [weak self] in self?.xabarchiUzildi() }
+    xabarchi.qaytaUlandi = { [weak self] in
       guard let s = self, s.bosqich != .tugadi else { return }
       if let i = s.id, s.qabulVaqt != nil { s.xabarchi.yubor(["tur": "qayta", "id": i, "v": 4, "vm": s.malumot.vm]) }
 
@@ -286,7 +301,70 @@ final class Suhbat: NSObject {
 
   func m(_ kalit: String) -> String { malumot.matn[kalit] ?? "" }
 
+  static func isit(_ keyin: @escaping () -> Void) {
+    OvozYoli.qolda()
+    DispatchQueue.global(qos: .userInitiated).async {
+      _ = zavod
+      DispatchQueue.main.async(execute: keyin)
+    }
+  }
+
+  func tayyorla() {
+    pcYarat()
+    guard !video, let i = id else { return }
+    oldin = true
+    mikrofonQoy()
+    xabarchi.uzildi = { [weak self] in self?.oldinBekor() }
+    xabarchi.yubor(["tur": "oldindan", "id": i])
+    NSLog("[shajara] suhbat: jiringlayotganda tayyorlandi")
+  }
+
+  func oldinXabar(_ x: [String: Any]) {
+    guard kutish, oldin, bosqich != .tugadi else { return }
+    if x["tur"] as? String == "sdp", let s = x["sdp"] as? [String: Any], let t = s["type"] as? String, let matn = s["sdp"] as? String {
+      oldinTaklif = true
+      sdpKeldi(t, matn)
+    } else { iceKeldi(x["ice"] as? [String: Any] ?? [:]) }
+  }
+
+  func kameraIstakQoy(_ x: Bool) { kameraIstak = video && x }
+
+  func tashla() {
+    guard kutish, bosqich != .tugadi else { return }
+    bosqich = .tugadi
+    pc?.close()
+    pc = nil
+    mikrofon = nil
+    mikJonatgich = nil
+    NSLog("[shajara] suhbat: javob berilmadi, tayyorlangan ulanish yopildi")
+  }
+
+  private func oldinBekor() {
+    guard oldin else { return }
+    oldin = false
+    guard oldinTaklif else { return }
+    oldinTaklif = false
+    kutilganIce = []
+    nomzod = ["host": 0, "srflx": 0, "relay": 0]
+    uzoqNomzod = nomzod
+    pc?.close()
+    pc = nil
+    pcYarat()
+    NSLog("[shajara] suhbat: oldindan ulanish tashlandi, yangidan")
+  }
+
+  private func oldinDavom() {
+    let h = pc?.connectionState
+    NSLog("[shajara] suhbat: javob berildi, oldindan ulanish \(h?.rawValue ?? -1)")
+    if h == .connected { ulandi() } else if h == .failed { tiklashBoshla(darhol: true) }
+    guard chiquvchi else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+      if let s = self, !s.ulanganmi, !s.tiklanmoqda { s.aloqaTikla() }
+    }
+  }
+
   func boshla() {
+    if kutish { kutish = false; tinglashBoshla() }
     pcYarat()
     if id != nil { qabulQil() } else {
       ohangQoy(.ulash)
@@ -296,13 +374,13 @@ final class Suhbat: NSObject {
   }
 
   private func chaqirXabari(_ qosh: [String: Any]) -> [String: Any] {
-    let x: [String: Any] = ["tur": "chaqir", "kimga": kimga, "v": 4, "video": video, "vm": malumot.vm, "birga": true]
+    let x: [String: Any] = ["tur": "chaqir", "kimga": kimga, "v": 4, "video": video, "vm": malumot.vm, "birga": true, "old": !video]
     return x.merging(qosh) { _, y in y }
   }
 
   private func qabulQil() {
     yubor("olmoqda")
-    yubor("qabul", ["v": 4, "video": video, "vm": malumot.vm])
+    yubor("qabul", ["v": 4, "video": video, "vm": malumot.vm, "old": oldin])
   }
 
   func tugat() {
@@ -315,8 +393,14 @@ final class Suhbat: NSObject {
 
   func ovozsizQoy(_ x: Bool) {
     ovozsiz = x
-    mikrofon?.isEnabled = !x
+    mikrofonQoy()
     ozgardi?()
+  }
+
+  private func mikrofonQoy() {
+    mikrofon?.isEnabled = !ovozsiz && qabulVaqt != nil
+    let yol = oldin && qabulVaqt == nil ? nil : mikrofon
+    if let j = mikJonatgich, j.track?.trackId != yol?.trackId { j.track = yol }
   }
 
   func ovozTayyor() {
@@ -494,6 +578,7 @@ final class Suhbat: NSObject {
   private func yubor(_ tur: String, _ qosh: [String: Any] = [:]) {
     guard let i = id else { return }
     var x = qosh
+    if oldin, tur == "sdp" || tur == "ice" { x["old"] = true }
     x["tur"] = tur
     x["id"] = i
     xabarchi.yubor(x)
@@ -539,6 +624,13 @@ final class Suhbat: NSObject {
     if id == nil, chiquvchi, tur == "tugadi" { id = xid }
     guard let i = id, xid == i else { return }
     switch tur {
+    case "oldindan":
+      guard chiquvchi, qabulVaqt == nil, !video, !oldin, pc != nil else { return }
+      oldin = true
+      oldinTaklif = true
+      mikrofonQoy()
+      OvozYoli.ushla = true
+      taklif(qayta: false)
     case "jiringlayapti":
       if chiquvchi, qabulVaqt == nil { jiringlayapti() }
     case "xabarberildi":
@@ -560,7 +652,11 @@ final class Suhbat: NSObject {
         self.yubor("tugat", ["yol": "vaqt"])
         self.yakunla("ulanmadi", masofadan: true)
       }
-      if chiquvchi { taklif(qayta: false) }
+      let davom = oldin && (x["oldindan"] as? Bool) == true
+      if !davom { oldinBekor() }
+      mikrofonQoy()
+      OvozYoli.ushla = false
+      if davom { oldinDavom() } else if chiquvchi { taklif(qayta: false) }
       kameraAyt()
     case "sdp":
       if let s = x["sdp"] as? [String: Any], let t = s["type"] as? String, let matn = s["sdp"] as? String { sdpKeldi(t, matn) }
@@ -633,8 +729,8 @@ final class Suhbat: NSObject {
     let bosh = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
     guard let p = Suhbat.zavod.peerConnection(with: c, constraints: bosh, delegate: self) else { return }
     let t = Suhbat.zavod.audioTrack(with: Suhbat.zavod.audioSource(with: bosh), trackId: "ovoz")
-    t.isEnabled = !ovozsiz
-    p.add(t, streamIds: ["suhbat"])
+    t.isEnabled = !ovozsiz && qabulVaqt != nil
+    mikJonatgich = p.add(t, streamIds: ["suhbat"])
     mikrofon = t
     pc = p
   }
@@ -707,6 +803,7 @@ final class Suhbat: NSObject {
   fileprivate func holatOzgardi(_ h: RTCPeerConnectionState) {
     guard bosqich != .tugadi else { return }
     NSLog("[shajara] suhbat: ulanish \(h.rawValue)")
+    guard qabulVaqt != nil else { return }
     if h == .connected { ulandi() } else if h == .failed { tiklashBoshla(darhol: true) } else if h == .disconnected { tiklashBoshla(darhol: false) }
   }
 
@@ -872,6 +969,8 @@ final class Suhbat: NSObject {
     pc?.close()
     pc = nil
     mikrofon = nil
+    mikJonatgich = nil
+    OvozYoli.ushla = false
     sabab = s
     if s == "ulanmadi" { izohQoy(m("ulanmadiIzoh")) } else if gaplashildi { izohQoy(nil) }
     let kalit = ["javobsiz", "rad", "band", "uzildi", "tugagan", "ulanmadi"].contains(s) ? s : "tugadi"

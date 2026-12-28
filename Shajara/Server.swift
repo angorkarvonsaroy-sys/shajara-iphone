@@ -9,14 +9,28 @@ enum Seans {
     [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: xizmat, kSecAttrAccount as String: nom]
   }
 
+  private static var xotira: String??
+
   static var token: String? {
+    if let x = xotira { return x }
+    let (t, aniq) = oqi()
+    if aniq { xotira = .some(t) }
+    return t
+  }
+
+  private static func oqi() -> (String?, Bool) {
+    #if DEBUG
+    let t0 = CFAbsoluteTimeGetCurrent()
+    defer { NSLog("[shajara] tezlik: kalit o'qildi %.1f ms", (CFAbsoluteTimeGetCurrent() - t0) * 1000) }
+    #endif
     var s = asos
     s[kSecReturnData as String] = true
     s[kSecMatchLimit as String] = kSecMatchLimitOne
     var javob: CFTypeRef?
-    guard SecItemCopyMatching(s as CFDictionary, &javob) == errSecSuccess, let d = javob as? Data else { return nil }
+    let n = SecItemCopyMatching(s as CFDictionary, &javob)
+    guard n == errSecSuccess, let d = javob as? Data else { return (nil, n == errSecItemNotFound) }
     let t = String(data: d, encoding: .utf8) ?? ""
-    return t.isEmpty ? nil : t
+    return (t.isEmpty ? nil : t, true)
   }
 
   @discardableResult
@@ -24,6 +38,7 @@ enum Seans {
     let toza = (yangi ?? "").isEmpty ? nil : yangi
     if toza == token { return false }
     SecItemDelete(asos as CFDictionary)
+    xotira = nil
     if let t = toza {
       var s = asos
       s[kSecValueData as String] = Data(t.utf8)

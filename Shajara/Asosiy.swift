@@ -23,6 +23,10 @@ final class Asosiy: UIViewController {
   private var sahifaFoni: UIColor? = Eslab.fon
   private var ochilish: Ochilish?
   private var galereyaga: Set<ObjectIdentifier> = []
+  private var cookieIsh: DispatchWorkItem?
+  private var orqada = false
+  private var yiqildi = false
+  private lazy var titratgich = (yengil: UIImpactFeedbackGenerator(style: .light), orta: UIImpactFeedbackGenerator(style: .medium))
 
   private(set) static weak var nusxa: Asosiy?
 
@@ -78,9 +82,15 @@ final class Asosiy: UIViewController {
     quti.addSubview(xato)
 
     let g = quti.safeAreaLayoutGuide
+
+    #if DEBUG
+    let past = Asosiy.sinovBormi("-klaviatura-eski") ? g.bottomAnchor : quti.keyboardLayoutGuide.topAnchor
+    #else
+    let past = quti.keyboardLayoutGuide.topAnchor
+    #endif
     NSLayoutConstraint.activate([
       w.topAnchor.constraint(equalTo: g.topAnchor),
-      w.bottomAnchor.constraint(equalTo: g.bottomAnchor),
+      w.bottomAnchor.constraint(equalTo: past),
       w.leadingAnchor.constraint(equalTo: quti.leadingAnchor),
       w.trailingAnchor.constraint(equalTo: quti.trailingAnchor),
       xato.topAnchor.constraint(equalTo: quti.topAnchor),
@@ -88,13 +98,45 @@ final class Asosiy: UIViewController {
       xato.leadingAnchor.constraint(equalTo: quti.leadingAnchor),
       xato.trailingAnchor.constraint(equalTo: quti.trailingAnchor),
     ])
-    let o = Ochilish(fon: fon)
-    o.frame = quti.bounds
-    o.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    quti.addSubview(o)
-    ochilish = o
     web = w
     view = quti
+    ochilishQoy()
+  }
+
+  private func ochilishQoy() {
+    guard ochilish == nil else { return }
+    let o = Ochilish(fon: view.backgroundColor)
+    o.frame = view.bounds
+    o.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.addSubview(o)
+    ochilish = o
+    DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self, weak o] in if let o = o, self?.ochilish === o { self?.chizildi() } }
+  }
+
+  private var tayyorlandi = false
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    guard !tayyorlandi else { return }
+    tayyorlandi = true
+    klaviaturaIsit()
+
+    DispatchQueue.global(qos: .utility).async { try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true) }
+  }
+
+  private func klaviaturaIsit() {
+    guard ochilish != nil, Seans.token != nil else { return }
+    #if DEBUG
+    let t0 = CFAbsoluteTimeGetCurrent()
+    #endif
+    let k = UITextField(frame: .zero)
+    k.isAccessibilityElement = false
+    view.insertSubview(k, at: 0)
+    k.becomeFirstResponder()
+    k.resignFirstResponder()
+    k.removeFromSuperview()
+    #if DEBUG
+    NSLog("[shajara] tezlik: klaviatura tayyorlandi %.0f ms", (CFAbsoluteTimeGetCurrent() - t0) * 1000)
+    #endif
   }
 
   override func viewDidLoad() {
@@ -116,7 +158,6 @@ final class Asosiy: UIViewController {
     tarmoq.start(queue: DispatchQueue.global(qos: .utility))
     web.configuration.websiteDataStore.httpCookieStore.add(self)
     NotificationCenter.default.addObserver(self, selector: #selector(harfOzgardi), name: UIContentSizeCategory.didChangeNotification, object: nil)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in self?.chizildi() }
     #if DEBUG
     sinovBoshla(boshlash)
     #else
@@ -126,6 +167,22 @@ final class Asosiy: UIViewController {
 
   deinit {
     tarmoq.cancel()
+  }
+
+  func orqagaKetdi() {
+    orqada = true
+    #if DEBUG
+    sinovYiqit()
+    #endif
+  }
+
+  func qaytyapti() {
+    orqada = false
+    guard yiqildi else { return }
+    yiqildi = false
+    ochilishQoy()
+    urinish = 0
+    qaytaUrin()
   }
 
   func faollashdi() {
@@ -162,15 +219,19 @@ final class Asosiy: UIViewController {
   }
 
   private func chizildi() {
-    ochilish?.ket()
+    guard let o = ochilish else { return }
     ochilish = nil
+    o.ket()
+    #if DEBUG
+    sinovVaqti("birinchi ekran ketdi")
+    #endif
   }
 
   private func sahifaRanginiOl() {
     let js = "(function(){try{var c=getComputedStyle(document.body).backgroundColor;"
       + "if(!c||c==='rgba(0, 0, 0, 0)'||c==='transparent')c=getComputedStyle(document.documentElement).backgroundColor;return c}catch(e){return ''}})()"
     web.evaluateJavaScript(js) { [weak self] natija, _ in
-      guard let self = self, let s = natija as? String, let rang = UIColor(cssRgb: s) else { return }
+      guard let self = self, let s = natija as? String, let rang = UIColor(cssRgb: s), rang != self.sahifaFoni || self.web.backgroundColor != rang else { return }
       self.sahifaFoni = rang
       Eslab.fon = rang
       self.view.backgroundColor = rang
@@ -193,6 +254,9 @@ final class Asosiy: UIViewController {
         Qongiroq.nusxa.yoq()
       }
       Belgi.tekshir()
+      #if DEBUG
+      NSLog("[shajara] tezlik: cookie tekshirildi")
+      #endif
     }
   }
 
@@ -226,12 +290,21 @@ final class Asosiy: UIViewController {
       if (!navigator.vibrate) navigator.vibrate = function (ms) { if (ms > 0 && ms <= 60) m.titra.postMessage(ms); return true; };
       window.ShajaraGalereya = { saqla: function (u) { m.galereya.postMessage(String(new URL(u, location.href))); } };
       window.addEventListener('rejim-almashdi', function () { m.rang.postMessage(1); });
+      // Birinchi ekran sahifaning birinchi mazmunli chizilishida ketadi — hujjat oxirigacha kelishi va skriptlari kutilmaydi
+      var chizdi = 0, chiz = function () { if (!chizdi) { chizdi = 1; m.chizildi.postMessage(1); } };
+      try { new PerformanceObserver(function (r) { if (r.getEntriesByName('first-contentful-paint').length) chiz(); }).observe({ type: 'paint', buffered: true }); } catch (e) {}
       document.addEventListener('DOMContentLoaded', function () {
-        requestAnimationFrame(function () { requestAnimationFrame(function () { m.rang.postMessage(1); m.chizildi.postMessage(1); }); });
+        requestAnimationFrame(function () { requestAnimationFrame(function () { m.rang.postMessage(1); chiz(); }); });
       });
       if (\(harfFoiz) !== 100 && document.documentElement) document.documentElement.style.setProperty('-webkit-text-size-adjust', '\(harfFoiz)%');
       window.print = function () { m.chop.postMessage(1); };
-      try { var q = '; path=/; max-age=31536000; samesite=lax' + (location.protocol === 'https:' ? '; secure' : ''); document.cookie = 'qobiq=ios' + q; document.cookie = 'qobiqg=1' + q; if (window.ShajaraApple) document.cookie = 'qobiqa=1' + q; } catch (e) {}
+      // Ilova ochilganda bir marta yangilanadi, keyin yo'qolgan bo'lsagina yoziladi: har yozish ilovada cookie tekshiruvini boshlaydi (har sahifada uch marta edi)
+      try {
+        var q = '; path=/; max-age=31536000; samesite=lax' + (location.protocol === 'https:' ? '; secure' : ''), bor = sessionStorage.getItem('qobiqBor') ? '; ' + document.cookie + ';' : '';
+        sessionStorage.setItem('qobiqBor', '1');
+        var yoz = function (x) { if (bor.indexOf('; ' + x + ';') < 0) document.cookie = x + q; };
+        yoz('qobiq=ios'); yoz('qobiqg=1'); if (window.ShajaraApple) yoz('qobiqa=1');
+      } catch (e) {}
     })();
     """
   }
@@ -278,9 +351,7 @@ final class Asosiy: UIViewController {
     case "ohang":
       ohang((m.body as? NSNumber)?.int64Value ?? 0)
     case "titra":
-
-      try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
-      UIImpactFeedbackGenerator(style: ((m.body as? NSNumber)?.intValue ?? 0) >= 20 ? .medium : .light).impactOccurred()
+      (((m.body as? NSNumber)?.intValue ?? 0) >= 20 ? titratgich.orta : titratgich.yengil).impactOccurred()
     case "galereya":
       galereyagaSaqla(String(describing: m.body))
     case "rang":
@@ -472,9 +543,12 @@ extension Asosiy: WKNavigationDelegate {
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
 
+    UIApplication.shared.isIdleTimerDisabled = false
+    ochilishQoy()
+
+    if orqada { yiqildi = true; return }
     let ketma = Date().timeIntervalSince(yiqilganVaqt) < 60
     yiqilganVaqt = Date()
-    UIApplication.shared.isIdleTimerDisabled = false
     if ketma, let u = URL(string: Sayt.asos + "/yangiliklar") { och(u) } else { qaytaUrin() }
   }
 }
@@ -581,7 +655,17 @@ extension Asosiy: CNContactPickerDelegate {
 
 extension Asosiy: WKHTTPCookieStoreObserver {
   func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
-    DispatchQueue.main.async { [weak self] in self?.yozuvniOl() }
+
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else { return }
+      self.cookieIsh?.cancel()
+      let ish = DispatchWorkItem { [weak self] in self?.yozuvniOl() }
+      self.cookieIsh = ish
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: ish)
+      #if DEBUG
+      NSLog("[shajara] tezlik: cookie o'zgardi")
+      #endif
+    }
   }
 }
 

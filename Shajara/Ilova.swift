@@ -74,6 +74,9 @@ final class Sahna: UIResponder, UIWindowSceneDelegate {
     Asosiy.och(u)
   }
 
+  func sceneWillEnterForeground(_ scene: UIScene) { Asosiy.nusxa?.qaytyapti() }
+  func sceneDidEnterBackground(_ scene: UIScene) { Asosiy.nusxa?.orqagaKetdi() }
+
   func sceneDidBecomeActive(_ scene: UIScene) {
     Asosiy.nusxa?.faollashdi()
     Bildirishnoma.yangila()
