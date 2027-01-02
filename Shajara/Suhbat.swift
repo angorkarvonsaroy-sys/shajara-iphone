@@ -259,8 +259,11 @@ final class Suhbat: NSObject {
   private var kutish = false
   private var oldin = false
   private var oldinTaklif = false
+  private var tarmoq = Tarmoq()
 
+  private static let v = 5
   private static let ulanishKutish: TimeInterval = 20
+  private static let tiklashKutish: TimeInterval = 60
   private static let zavod: RTCPeerConnectionFactory = {
     RTCInitializeSSL()
     let o = RTCDefaultAudioProcessingModule(config: nil, capturePostProcessingDelegate: nil, renderPreProcessingDelegate: nil)
@@ -290,7 +293,7 @@ final class Suhbat: NSObject {
     xabarchi.uzildi = { [weak self] in self?.xabarchiUzildi() }
     xabarchi.qaytaUlandi = { [weak self] in
       guard let s = self, s.bosqich != .tugadi else { return }
-      if let i = s.id, s.qabulVaqt != nil { s.xabarchi.yubor(["tur": "qayta", "id": i, "v": 4, "vm": s.malumot.vm]) }
+      if let i = s.id, s.qabulVaqt != nil { s.xabarchi.yubor(["tur": "qayta", "id": i, "v": Suhbat.v, "vm": s.malumot.vm]) }
 
       if s.chiquvchi, s.qabulVaqt == nil { s.xabarchi.yubor(s.chaqirXabari(["qayta": true])) }
     }
@@ -310,7 +313,7 @@ final class Suhbat: NSObject {
 
   func tayyorla() {
     pcYarat()
-    guard !video, let i = id else { return }
+    guard let i = id else { return }
     oldin = true
     mikrofonQoy()
     xabarchi.uzildi = { [weak self] in self?.oldinBekor() }
@@ -372,13 +375,13 @@ final class Suhbat: NSObject {
   }
 
   private func chaqirXabari(_ qosh: [String: Any]) -> [String: Any] {
-    let x: [String: Any] = ["tur": "chaqir", "kimga": kimga, "v": 4, "video": video, "vm": malumot.vm, "birga": true, "old": !video]
+    let x: [String: Any] = ["tur": "chaqir", "kimga": kimga, "v": Suhbat.v, "video": video, "vm": malumot.vm, "birga": true, "old": true]
     return x.merging(qosh) { _, y in y }
   }
 
   private func qabulQil() {
     yubor("olmoqda")
-    yubor("qabul", ["v": 4, "video": video, "vm": malumot.vm, "old": oldin])
+    yubor("qabul", ["v": Suhbat.v, "video": video, "vm": malumot.vm, "old": oldin])
   }
 
   func tugat() {
@@ -531,7 +534,12 @@ final class Suhbat: NSObject {
     guard let j = videoJonatgich else { return }
     j.track = kameraYoniq ? kamera?.yol : nil
     let p = j.parameters
-    for e in p.encodings { e.maxBitrateBps = 500_000 }
+    let h = tarmoq.video
+    for e in p.encodings {
+      e.maxBitrateBps = NSNumber(value: h.bit)
+      e.maxFramerate = NSNumber(value: h.kadr)
+      e.scaleResolutionDownBy = NSNumber(value: h.kichraytir)
+    }
     j.parameters = p
   }
 
@@ -619,7 +627,7 @@ final class Suhbat: NSObject {
     guard let i = id, xid == i else { return }
     switch tur {
     case "oldindan":
-      guard chiquvchi, qabulVaqt == nil, !video, !oldin, pc != nil else { return }
+      guard chiquvchi, qabulVaqt == nil, !oldin, pc != nil else { return }
       oldin = true
       oldinTaklif = true
       mikrofonQoy()
@@ -653,8 +661,16 @@ final class Suhbat: NSObject {
       if !davom { oldinBekor() }
       mikrofonQoy()
       OvozYoli.ushla = false
-      if davom { oldinDavom() } else if chiquvchi { taklif(qayta: false) }
+      if davom { oldinDavom() }
+      if chiquvchi, !davom || video { taklif(qayta: false) }
       kameraAyt()
+    case "internet":
+      tarmoq.keldi(x)
+      jonatgichgaQoy()
+      if video {
+        if tarmoq.videosiz { izohQoy(m("videoSust")) } else if izoh == m("videoSust") { izohQoy(nil) }
+      }
+      if tarmoq.taklifKerak { tarmoqTaklif() }
     case "sdp":
       if let s = x["sdp"] as? [String: Any], let t = s["type"] as? String, let matn = s["sdp"] as? String { sdpKeldi(t, matn) }
     case "ice":
@@ -702,7 +718,7 @@ final class Suhbat: NSObject {
     guard bosqich != .tugadi else { return }
     if qabulVaqt == nil, !chiquvchi { return }
     if xabarchiSoati == nil {
-      xabarchiSoati = Timer.scheduledTimer(withTimeInterval: qabulVaqt == nil ? 10 : Suhbat.ulanishKutish + 5, repeats: false) { [weak self] _ in self?.serversiz() }
+      xabarchiSoati = Timer.scheduledTimer(withTimeInterval: qabulVaqt == nil ? 10 : Suhbat.tiklashKutish + 5, repeats: false) { [weak self] _ in self?.serversiz() }
     }
   }
 
@@ -734,8 +750,8 @@ final class Suhbat: NSObject {
 
   private var ulanganmi: Bool { pc?.connectionState == .connected }
 
-  private func taklif(qayta: Bool) {
-    guard chiquvchi, let p = pc, id != nil else { return }
+  private func taklif(qayta: Bool, majbur: Bool = false) {
+    guard chiquvchi || majbur, let p = pc, id != nil else { return }
     if p.signalingState != .stable {
       if let l = p.localDescription { sdpYubor(l) }
       return
@@ -747,12 +763,19 @@ final class Suhbat: NSObject {
     }
   }
 
+  private func tarmoqTaklif() {
+    guard let p = pc, p.signalingState == .stable else { return }
+    tarmoq.taklifKerak = false
+    taklif(qayta: false, majbur: true)
+  }
+
   private func mahalliy(_ p: RTCPeerConnection, _ s: RTCSessionDescription) {
     p.setLocalDescription(s) { [weak self] xato in
       DispatchQueue.main.async {
         guard let self = self, self.pc === p else { return }
         if let x = xato { NSLog("[shajara] suhbat: sdp \(x)"); return }
         self.sdpYubor(p.localDescription ?? s)
+        if s.type == .answer, self.tarmoq.taklifKerak { self.tarmoqTaklif() }
       }
     }
   }
@@ -777,6 +800,7 @@ final class Suhbat: NSObject {
         guard tur == "offer" else {
           self.jonatgichgaQoy()
           if self.video, self.videoTasdiq, self.videoJonatgich == nil { self.taklif(qayta: false) }
+          else if self.tarmoq.taklifKerak { self.tarmoqTaklif() }
           return
         }
         p.answer(for: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)) { [weak self] j, _ in
@@ -808,6 +832,7 @@ final class Suhbat: NSObject {
     for s in [ulanishSoati, tiklashSoati, tiklashKech] { s?.invalidate() }
     if tiklanmoqda {
       tiklanmoqda = false
+      tiklashSoni = 0
       izohQoy(nil)
       if boshlandi != nil { tashxis("tiklandi") }
     }
@@ -847,7 +872,7 @@ final class Suhbat: NSObject {
       tiklanmoqda = true
       if boshlandi != nil { izohQoy(m("tiklanmoqda")) }
       tashxis("tiklanmoqda")
-      tiklashSoati = Timer.scheduledTimer(withTimeInterval: boshlandi != nil ? Suhbat.ulanishKutish : 8, repeats: false) { [weak self] _ in
+      tiklashSoati = Timer.scheduledTimer(withTimeInterval: boshlandi != nil ? Suhbat.tiklashKutish : 8, repeats: false) { [weak self] _ in
         guard let self = self, !self.ulanganmi, self.bosqich != .tugadi else { return }
         let s = self.boshlandi != nil ? "uzildi" : "ulanmadi"
         self.tashxis(s)
@@ -907,9 +932,16 @@ final class Suhbat: NSObject {
           if x.type == "outbound-rtp" { o.ketdi = (x.values["packetsSent"] as? NSNumber)?.intValue ?? -1 }
           if x.type == "inbound-rtp" { o.keldi = (x.values["packetsReceived"] as? NSNumber)?.intValue ?? -1; o.kel = e ?? -1; o.kelVaqt = t }
         }
+        let yol = Tarmoq.Namuna(r)
+        DispatchQueue.main.async { self?.tarmoqOlchandi(yol) }
         DispatchQueue.main.async { self?.olchandi(o, yubor: reja.contains(s) || (s > 60 && s % 120 == 0)) }
       }
     }
+  }
+
+  private func tarmoqOlchandi(_ n: Tarmoq.Namuna) {
+    guard bosqich == .gaplashilmoqda, let x = tarmoq.olch(n) else { return }
+    yubor("olchov", x)
   }
 
   private func olchandi(_ o: Olchov, yubor: Bool) {

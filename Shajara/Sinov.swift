@@ -83,9 +83,20 @@ extension Asosiy {
     }
   }
 
+  private func sinovFon() {
+    let js = """
+    XMLHttpRequest.prototype.send = function () {};
+    const b = new Uint8Array(60000); b.set([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+    window.shNavbat.qosh({ kim: Number(location.pathname.split('/')[2]), tur: 'ovoz', soniya: 7, tolqin: '', javob: '', blob: new Blob([b], { type: 'audio/mp4' }) });
+    return 'ok';
+    """
+    web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { n in NSLog("[shajara] sinov: navbatga qo'yildi \(n)") }
+  }
+
   func sinovBoshla(_ boshlash: URL) {
     let boshla = { [weak self] in
       self?.och(boshlash)
+      if Asosiy.sinovBormi("-sinov-fon") { DispatchQueue.main.asyncAfter(deadline: .now() + 9) { self?.sinovFon() } }
       if Asosiy.sinovBormi("-tashxis") { DispatchQueue.main.asyncAfter(deadline: .now() + 9) { self?.tashxis() } }
       if let q = Asosiy.sinovArgument("-sinov-qongiroq") {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Qongiroq.nusxa.sinov(id: q) }

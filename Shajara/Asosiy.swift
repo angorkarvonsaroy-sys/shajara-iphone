@@ -57,7 +57,7 @@ final class Asosiy: UIViewController {
     uc.add(koprik, name: "chop")
     uc.add(koprik, name: "google")
     uc.add(koprik, name: "apple")
-    for n in ["ohang", "titra", "galereya", "rang", "chizildi"] { uc.add(koprik, name: n) }
+    for n in ["ohang", "titra", "galereya", "rang", "chizildi", "fon"] { uc.add(koprik, name: n) }
     sozlama.userContentController = uc
     Asosiy.koprikQoy(uc)
 
@@ -149,6 +149,7 @@ final class Asosiy: UIViewController {
 
   func orqagaKetdi() {
     orqada = true
+    FonYubor.nusxa.orqagaKetdi()
     #if DEBUG
     sinovYiqit()
     #endif
@@ -156,6 +157,7 @@ final class Asosiy: UIViewController {
 
   func qaytyapti() {
     orqada = false
+    FonYubor.nusxa.qaytdi()
     guard yiqildi else { return }
     yiqildi = false
     ochilishQoy()
@@ -227,6 +229,7 @@ final class Asosiy: UIViewController {
       Eslab.yozuv = Matn.yozuv
 
       if Seans.qoy(bizniki.first { $0.name == Seans.nom }?.value) {
+        FonYubor.nusxa.tozala()
         if Seans.token == nil { UIApplication.shared.unregisterForRemoteNotifications(); Belgi.ketdi("apns") }
         else { UIApplication.shared.registerForRemoteNotifications() }
         Qongiroq.nusxa.yoq()
@@ -267,6 +270,7 @@ final class Asosiy: UIViewController {
       // iPhone'da sahifa titrata olmaydi: tegish belgilari (yozish boshlandi, menyu ochildi) — ilovadan. Uzun va ketma-ket titrash (jiringlash) o'tmaydi
       if (!navigator.vibrate) navigator.vibrate = function (ms) { if (ms > 0 && ms <= 60) m.titra.postMessage(ms); return true; };
       window.ShajaraGalereya = { saqla: function (u) { m.galereya.postMessage(String(new URL(u, location.href))); } };
+      window.ShajaraFon = function (x) { m.fon.postMessage(x); };
       window.addEventListener('rejim-almashdi', function () { m.rang.postMessage(1); });
       // Birinchi ekran sahifaning birinchi mazmunli chizilishida ketadi — hujjat oxirigacha kelishi va skriptlari kutilmaydi
       var chizdi = 0, chiz = function () { if (!chizdi) { chizdi = 1; m.chizildi.postMessage(1); } };
@@ -336,6 +340,8 @@ final class Asosiy: UIViewController {
       sahifaRanginiOl()
     case "chizildi":
       chizildi()
+    case "fon":
+      if let x = m.body as? [String: Any] { FonYubor.nusxa.xabar(x) }
     case "google":
       google.och(String(describing: m.body), oyna: view.window) { [weak self] token, xato in
         self?.kirishNatija("shajaraGoogleNatija", token, xato)

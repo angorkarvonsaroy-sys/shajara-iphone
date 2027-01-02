@@ -44,6 +44,12 @@ final class Ilova: UIResponder, UIApplicationDelegate {
     return true
   }
 
+  func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+    guard identifier == FonYubor.seansNomi else { completionHandler(); return }
+    FonYubor.nusxa.tizimgaAyt = completionHandler
+    FonYubor.nusxa.uygondi()
+  }
+
   func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                    options: UIScene.ConnectionOptions) -> UISceneConfiguration {
     let c = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
