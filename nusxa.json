@@ -1,0 +1,9 @@
+{
+ "versiya": "1.26",
+ "build": 10,
+ "paket": "uz.abrorxatib.shajara",
+ "xcode": "2630",
+ "sdk": "iphoneos26.2",
+ "commit": "11c9fce0a3200022efbfb92ea3d081ac1c6d5ed8",
+ "sha256": "278ea94ae2c8ca760740e591cc3fa4e09d2f0b674eee4a96d5fa8c7c0571f602"
+}
